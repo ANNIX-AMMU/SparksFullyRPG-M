@@ -22,16 +22,15 @@ Build Tools 35.0.0:
 gradle -p android/admob assembleDebug
 ```
 
-Debug APKs ship the SDK with ad requests disabled. A production interstitial
-unit is supported in a release build:
+Debug APKs ship the SDK with ad requests disabled. Release builds use the
+configured production interstitial unit ending in `/4597132115`:
 
 ```sh
-gradle -p android/admob assembleRelease -PadmobInterstitialUnit=YOUR_INTERSTITIAL_UNIT
+gradle -p android/admob assembleRelease
 ```
 
-Replace the placeholder with the interstitial ID from AdMob and sign the
-release APK with the app's production key. The existing banner unit is
-excluded from this placement. Publish applicable consent messages in
+Sign the release APK with the app's production key for store distribution.
+To use a different production interstitial unit, set `-PadmobInterstitialUnit=YOUR_INTERSTITIAL_UNIT`. Publish applicable consent messages in
 AdMob's Privacy & messaging settings.
 
 The app requests consent information before loading ads and exposes privacy
