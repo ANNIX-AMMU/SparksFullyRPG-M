@@ -474,7 +474,11 @@ function turn(hit, retaliation, message, grantsWard = false) {
 }
 
 function victory(message) {
-  show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', start]]);
+  show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', () => {
+    start();
+    const bridge = globalThis.WompGameTransitions;
+    if (bridge) bridge.completedQuest();
+  }]]);
 }
 
 start();

@@ -16,7 +16,7 @@ cp resources/ads/house-ads.js "$work_dir/assets/resources/ads/"
 cp resources/live-patch/ember-road.resources.pack "$work_dir/assets/"
 
 javac -source 8 -target 8 -bootclasspath "$android_jar" \
-  -d "$work_dir/classes" android/MainActivity.java android/LivePatchReceiver.java android/InstalledMeshPack.java
+  -d "$work_dir/classes" android/MainActivity.java android/LivePatchReceiver.java android/InstalledMeshPack.java android/offline/AdsController.java
 "$tools_dir/d8" --min-api 23 --lib "$android_jar" --output "$work_dir/dex" \
   "$work_dir"/classes/com/annixammu/sparksfullyrpg/*.class
 

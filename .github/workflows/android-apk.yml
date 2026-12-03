@@ -60,3 +60,65 @@ jobs:
           name: FullySparksRPG-M-Android
           path: dist/FullySparksRPG-M_0.2.8_Android.apk
           if-no-files-found: error
+
+  admob-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Select Git object format
+        shell: bash
+        run: |
+          case "${#GITHUB_SHA}" in
+            40) echo 'GIT_DEFAULT_HASH=sha1' >> "$GITHUB_ENV" ;;
+            64) echo 'GIT_DEFAULT_HASH=sha256' >> "$GITHUB_ENV" ;;
+            *) echo 'Unexpected commit SHA length' >&2; exit 1 ;;
+          esac
+
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.ref }}
+          persist-credentials: false
+
+      - name: Verify checked-out revision
+        run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+
+      - name: Install Android SDK packages
+        shell: bash
+        run: |
+          sdk_dir="$RUNNER_TEMP/android-sdk"
+          archives="$RUNNER_TEMP/android-archives"
+          mkdir -p "$sdk_dir"/{build-tools,platforms} "$archives"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$archives/tools.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/platform-36_r02.zip -o "$archives/platform.zip"
+          unzip -q "$archives/tools.zip" -d "$archives/tools"
+          unzip -q "$archives/platform.zip" -d "$archives/platform"
+          tools_dir="$(find "$archives/tools" -name aapt2 -print -quit)"
+          platform_jar="$(find "$archives/platform" -name android.jar -print -quit)"
+          test -x "$tools_dir"
+          test -f "$platform_jar"
+          mv "$(dirname "$tools_dir")" "$sdk_dir/build-tools/35.0.0"
+          mv "$(dirname "$platform_jar")" "$sdk_dir/platforms/android-36"
+          echo "ANDROID_HOME=$sdk_dir" >> "$GITHUB_ENV"
+
+      - name: Build SDK APK with ad requests disabled
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/gradle-8.13-bin.zip"
+          base=https://downloads.gradle.org/distributions/gradle-8.13-bin.zip
+          curl --fail --silent --show-error --location --retry 3 "$base" -o "$archive"
+          checksum="$(curl --fail --silent --show-error --location --retry 3 "$base.sha256")"
+          printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          "$RUNNER_TEMP/gradle-8.13/bin/gradle" -p android/admob --no-daemon assembleDebug
+          mkdir -p dist
+          cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.9_AdMob_Android.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.9_AdMob_Android.apk
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: FullySparksRPG-M-AdMob-Android
+          path: dist/FullySparksRPG-M_0.2.9_AdMob_Android.apk
+          if-no-files-found: error

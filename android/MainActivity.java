@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
+import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -19,6 +20,7 @@ public final class MainActivity extends Activity {
     private ProgressBar patchProgress;
     private TextView patchStatus;
     private WebView game;
+    private AdsController ads;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -35,6 +37,8 @@ public final class MainActivity extends Activity {
         layout.addView(game, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(layout);
         game.addJavascriptInterface(new InstalledMeshPack(getFilesDir(), getAssets()), "WompInstalledMeshes");
+        game.addJavascriptInterface(new GameTransitions(), "WompGameTransitions");
+        ads.start();
         game.loadUrl("file:///android_asset/index.html");
     }
 
@@ -76,6 +80,7 @@ public final class MainActivity extends Activity {
         patchStatus.setText("Ready to check for 3D resources.");
         patchStatus.setTextColor(0xffe6bd91);
         bar.addView(patchStatus);
+        ads = new AdsController(this, bar);
         return bar;
     }
 
@@ -138,10 +143,36 @@ public final class MainActivity extends Activity {
         });
     }
 
+    public final class GameTransitions {
+        @JavascriptInterface
+        public void completedQuest() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isDestroyed()) ads.completedQuest();
+                }
+            });
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (ads != null) ads.setForeground(true);
+    }
+
+    @Override
+    protected void onPause() {
+        if (ads != null) ads.setForeground(false);
+        super.onPause();
+    }
+
     @Override
     protected void onDestroy() {
         if (patchThread != null) patchThread.interrupt();
-        if (game != null) game.removeJavascriptInterface("WompInstalledMeshes");
+        if (game != null) {
+            game.removeJavascriptInterface("WompInstalledMeshes");
+            game.removeJavascriptInterface("WompGameTransitions");
+        }
         super.onDestroy();
     }
 }

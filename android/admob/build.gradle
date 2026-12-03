@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application' version '8.11.1'
+}
+
+def unit = providers.gradleProperty('admobInterstitialUnit').orElse('').get()
+if (unit && (!(unit ==~ /ca-app-pub-[0-9]{16}\/[0-9]{10}/) ||
+        unit in ['ca-app-pub-7684498248183084/4597132115', 'ca-app-pub-3940256099942544/1033173712'])) {
+    throw new GradleException('Set admobInterstitialUnit to a production Android interstitial unit. The supplied banner and Google test unit are excluded.')
+}
+def prepared = layout.buildDirectory.dir('shared-app')
+def prepareSharedApp = tasks.register('prepareSharedApp', Sync) {
+    into(prepared)
+    from('..') {
+        include 'MainActivity.java', 'LivePatchReceiver.java', 'InstalledMeshPack.java'
+        into 'java'
+    }
+    from('../AndroidManifest.xml') {
+        filter { line -> line.replace('package="com.annixammu.sparksfullyrpg" ', '') }
+    }
+    from('../res') { into 'res' }
+    from('../..') {
+        include 'index.html', 'resources/ads/house-ads.js'
+        into 'assets'
+    }
+    from('../../resources/live-patch/ember-road.resources.pack') { into 'assets' }
+}
+
+android {
+    namespace 'com.annixammu.sparksfullyrpg'
+    compileSdk 36
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'com.annixammu.sparksfullyrpg'
+        minSdk 23
+        targetSdk 34
+        versionCode 12
+        versionName '0.2.9'
+    }
+    buildFeatures { buildConfig true }
+    buildTypes {
+        debug { buildConfigField 'String', 'INTERSTITIAL_UNIT', '""' }
+        release { buildConfigField 'String', 'INTERSTITIAL_UNIT', '"' + unit + '"' }
+    }
+    sourceSets {
+        main {
+            manifest.srcFile prepared.map { it.file('AndroidManifest.xml') }.get().asFile
+            java.srcDir prepared.map { it.dir('java') }.get().asFile
+            res.srcDir prepared.map { it.dir('res') }.get().asFile
+            assets.srcDir prepared.map { it.dir('assets') }.get().asFile
+        }
+    }
+}
+
+tasks.named('preBuild').configure { dependsOn prepareSharedApp }
+
+dependencies {
+    implementation 'com.google.android.gms:play-services-ads:25.5.0'
+    implementation 'com.google.android.ump:user-messaging-platform:4.0.0'
+}
