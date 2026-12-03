@@ -1,4 +1,4 @@
 <resources>
     <color name="womp_icon_background">#211720</color>
-    <item name="womp_rpg_adaptive" type="mipmap">@drawable/womp_rpg_icon</item>
+    <item name="womp_rpg_adaptive" type="drawable">@drawable/womp_rpg_icon</item>
 </resources>

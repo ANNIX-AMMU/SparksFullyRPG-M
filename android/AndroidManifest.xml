@@ -2,7 +2,7 @@
     package="com.annixammu.sparksfullyrpg" android:versionCode="15" android:versionName="0.2.12">
     <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="34"/>
     <uses-permission android:name="android.permission.INTERNET"/>
-    <application android:usesCleartextTraffic="false" android:label="@string/app_name" android:icon="@mipmap/womp_rpg_adaptive" android:theme="@android:style/Theme.Material.NoActionBar"
+    <application android:usesCleartextTraffic="false" android:label="@string/app_name" android:icon="@drawable/womp_rpg_adaptive" android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false">
         <meta-data android:name="com.google.android.gms.ads.APPLICATION_ID"
             android:value="ca-app-pub-7684498248183084~5032905528"/>
