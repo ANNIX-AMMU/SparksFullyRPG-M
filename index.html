@@ -126,6 +126,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
         throw new TypeError('Expected indexed triangles with position, normal and UV per vertex.');
       }
       const gl = this.gl;
+      this.boundMesh = null;
       const positions = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, positions);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
@@ -141,6 +142,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
         throw new TypeError('Expected RGBA texture data matching the supplied dimensions.');
       }
       const gl = this.gl;
+      this.boundTexture = null;
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
@@ -159,17 +161,25 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       gl.uniform3fv(u.light, normalize(light));
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(u.surface, 0);
+      this.boundMesh = null;
+      this.boundTexture = null;
     }
 
     draw(mesh, texture, {offset, scale, tint, yaw = 0}) {
       const {gl, uniforms: u} = this;
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positions);
-      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.elements);
-      this.attributes.forEach((location, index) => {
-        gl.enableVertexAttribArray(location);
-        gl.vertexAttribPointer(location, index === 2 ? 2 : 3, gl.FLOAT, false, 32, [0,12,24][index]);
-      });
-      gl.bindTexture(gl.TEXTURE_2D, texture);
+      if (this.boundMesh !== mesh) {
+        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positions);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.elements);
+        this.attributes.forEach((location, index) => {
+          gl.enableVertexAttribArray(location);
+          gl.vertexAttribPointer(location, index === 2 ? 2 : 3, gl.FLOAT, false, 32, [0,12,24][index]);
+        });
+        this.boundMesh = mesh;
+      }
+      if (this.boundTexture !== texture) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        this.boundTexture = texture;
+      }
       gl.uniform3fv(u.offset, offset);
       gl.uniform3fv(u.scale, scale);
       gl.uniform3fv(u.tint, tint);
@@ -338,14 +348,16 @@ sceneCanvas.addEventListener('webglcontextrestored', createIllustration);
 window.refreshEmberMesh = () => {
   if (illustration) illustration.render(place.textContent);
 };
-let hp, tonics, foe, remaining;
+let hp, tonics, foe, remaining, focus, ward;
 
 function show(title, message, choices) {
   if (place.textContent !== title) {
     place.textContent = title;
     if (illustration) illustration.render(title);
   }
-  stats.textContent = 'Health ' + hp + '/24 · Tonics ' + tonics;
+  const activeBuffs = [focus && 'Ember Focus', ward && 'Tonic Ward'].filter(Boolean);
+  stats.textContent = 'Health ' + hp + '/24 · Tonics ' + tonics +
+    (activeBuffs.length ? ' · ' + activeBuffs.join(' · ') : '');
   story.textContent = message;
   actions.replaceChildren();
   for (const [label, action] of choices) {
@@ -366,6 +378,8 @@ function show(title, message, choices) {
 function start() {
   hp = 24;
   tonics = 2;
+  focus = false;
+  ward = false;
   show('Lantern Post', 'The beacon has gone dark. Recover its ember from the ruined kiln before the valley loses its way home.', [
     ['Take the Ember Road', road]
   ]);
@@ -395,29 +409,44 @@ function encounter(name, health, damage, next) {
 
 function combat(message) {
   const choices = [
-    ['Strike', () => turn(6, foe.damage, 'Your strike deals 6 damage.')],
-    ['Guard and jab', () => turn(3, Math.max(1, foe.damage - 4), 'Your guarded jab deals 3 damage.')]
+    ['Strike', () => {
+      const damage = focus ? 9 : 6;
+      const prefix = focus ? 'Ember Focus boosts your strike to ' : 'Your strike deals ';
+      focus = false;
+      turn(damage, foe.damage, prefix + damage + ' damage.');
+    }],
+    ['Guard and jab', () => {
+      focus = true;
+      turn(3, Math.max(1, foe.damage - 4), 'Your guarded jab deals 3 damage and readies Ember Focus.');
+    }]
   ];
   if (tonics && hp < 24) {
     choices.push(['Drink tonic', () => {
       tonics--;
       const healed = Math.min(10, 24 - hp);
       hp += healed;
-      turn(0, foe.damage, 'The tonic restores ' + healed + ' health.');
+      turn(0, foe.damage, 'The tonic restores ' + healed + ' health.', true);
     }]);
   }
   show(foe.name, message + ' Enemy health ' + remaining + '.', choices);
 }
 
-function turn(hit, retaliation, message) {
+function turn(hit, retaliation, message, grantsWard = false) {
   remaining -= hit;
   if (remaining <= 0) {
     foe.next(message + ' You defeat the ' + foe.name.toLowerCase() + '.');
     return;
   }
-  const damageTaken = Math.min(hp, retaliation);
+  const absorbed = ward ? Math.min(3, retaliation) : 0;
+  ward = false;
+  const damageTaken = Math.min(hp, retaliation - absorbed);
   hp -= damageTaken;
-  const result = message + ' You take ' + damageTaken + ' damage.';
+  let result = message + (absorbed ? ' Tonic Ward absorbs ' + absorbed + ' damage.' : '') +
+    ' You take ' + damageTaken + ' damage.';
+  if (grantsWard && hp > 0) {
+    ward = true;
+    result += ' Tonic Ward protects against your next enemy hit.';
+  }
   if (hp === 0) {
     show('The ember fades', result + ' The ' + foe.name.toLowerCase() + ' defeats you.', [['Try again', start]]);
     return;
