@@ -88,6 +88,21 @@ public final class MainActivity extends Activity {
             controls.addView(control, new LinearLayout.LayoutParams(0, -2, 1));
         }
         panel.addView(controls);
+        if (ads.isAvailable()) {
+            Button boost = new Button(this);
+            boost.setText("Watch ad for 2× gold");
+            boost.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    if (adManagerDialog != null) adManagerDialog.dismiss();
+                    ads.watchBoost(new Runnable() {
+                        @Override public void run() {
+                            if (!isDestroyed()) game.evaluateJavascript("window.startGoldBoost()", null);
+                        }
+                    });
+                }
+            });
+            panel.addView(boost);
+        }
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
             .setTitle("Ad Manager")
             .setView(panel)
@@ -261,6 +276,12 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         if (ads != null) ads.setForeground(true);
+    }
+
+    @Override
+    protected void onStop() {
+        if (ads != null) ads.backgrounded();
+        super.onStop();
     }
 
     @Override

@@ -58,7 +58,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-Android
-          path: dist/FullySparksRPG-M_0.2.18_Android.apk
+          path: dist/FullySparksRPG-M_0.2.19_Android.apk
           if-no-files-found: error
 
   admob-apk:
@@ -116,18 +116,18 @@ jobs:
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           "$RUNNER_TEMP/gradle-8.13/bin/gradle" -p android/admob --no-daemon assembleDebug assembleRelease
           mkdir -p dist
-          cp android/admob/build/outputs/apk/release/*-unsigned.apk dist/FullySparksRPG-M_0.2.18_AdMob_Release-unsigned.apk
-          cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.18_AdMob_Debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.18_AdMob_Debug.apk
+          cp android/admob/build/outputs/apk/release/*-unsigned.apk dist/FullySparksRPG-M_0.2.19_AdMob_Release-unsigned.apk
+          cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.19_AdMob_Debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.19_AdMob_Debug.apk
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Android
-          path: dist/FullySparksRPG-M_0.2.18_AdMob_Debug.apk
+          path: dist/FullySparksRPG-M_0.2.19_AdMob_Debug.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Release-unsigned
-          path: dist/FullySparksRPG-M_0.2.18_AdMob_Release-unsigned.apk
+          path: dist/FullySparksRPG-M_0.2.19_AdMob_Release-unsigned.apk
           if-no-files-found: error

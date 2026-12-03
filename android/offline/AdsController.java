@@ -9,6 +9,8 @@ final class AdsController {
     boolean isAvailable() { return false; }
     void setPlayback(Playback mode) {}
     void start() {}
+    void backgrounded() {}
+    void watchBoost(Runnable reward) {}
     void setForeground(boolean foreground) {}
     boolean isInterstitialReady() { return false; }
     String reportingSummary() { return ""; }

@@ -34,6 +34,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 <h2 id="place"></h2>
 <canvas id="scene" width="480" height="230" role="img" aria-label="Ember Road illustration" hidden></canvas>
 <p id="stats"></p>
+<p id="gold-status">Gold 0</p>
 <p id="story" aria-live="polite"></p>
 <div id="actions"></div>
 <div id="auto-controls" hidden>
@@ -558,7 +559,25 @@ function replay() {
   if (bridge && bridge.replayRequested) bridge.replayRequested();
 }
 
+let gold = 0;
+let boostedUntil = 0;
+const goldStatus = document.querySelector('#gold-status');
+function updateGoldStatus() {
+  const seconds = Math.max(0, Math.ceil((boostedUntil - Date.now()) / 1000));
+  goldStatus.textContent = 'Gold ' + gold + (seconds ? ' · 2× gold ' +
+    Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : '');
+}
+window.startGoldBoost = () => {
+  boostedUntil = Date.now() + 180000;
+  updateGoldStatus();
+};
+setInterval(updateGoldStatus, 1000);
+
 function victory(message) {
+  const reward = Date.now() < boostedUntil ? 20 : 10;
+  gold += reward;
+  updateGoldStatus();
+  message += ' You earn ' + reward + ' gold.';
   show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', replay]]);
 }
 

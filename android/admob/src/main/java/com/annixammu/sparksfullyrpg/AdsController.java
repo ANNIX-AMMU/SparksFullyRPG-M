@@ -1,6 +1,11 @@
 package com.annixammu.sparksfullyrpg;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.widget.Toast;
+import com.google.android.gms.ads.appopen.AppOpenAd;
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAd;
+import com.google.android.gms.ads.rewardedinterstitial.RewardedInterstitialAdLoadCallback;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -36,6 +41,12 @@ final class AdsController {
     private boolean retryScheduled;
     private int retries;
     private boolean showing;
+    private long backgroundAt;
+    private long openLoadedAt;
+    private long rewardLoadedAt;
+    private boolean openLoading, rewardLoading;
+    private AppOpenAd openAd;
+    private RewardedInterstitialAd rewardAd;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = () -> {
         retryScheduled = false;
@@ -83,6 +94,8 @@ final class AdsController {
     void openPrivacyOptions() {
         if (!hasPrivacyOptions() || privacyOpen) return;
         privacyOpen = true;
+        openAd = null;
+        rewardAd = null;
         setReadyAd(null);
         consentRevision++;
         UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
@@ -116,6 +129,8 @@ final class AdsController {
         playback = mode;
         if (mode == Playback.STOP) {
             consentRevision++;
+            openAd = null;
+            rewardAd = null;
             setReadyAd(null);
         }
         if (mode == Playback.PLAY) {
@@ -132,6 +147,17 @@ final class AdsController {
     void setForeground(boolean foreground) {
         this.foreground = foreground;
         if (foreground) {
+            long now = SystemClock.elapsedRealtime();
+            boolean returning = backgroundAt != 0 && now - backgroundAt >= 60_000L;
+            backgroundAt = 0;
+            if (returning && canUseExtras() && now >= nextAdTime && openAd != null &&
+                now - openLoadedAt < 14_400_000L) {
+                AppOpenAd ad = openAd;
+                openAd = null;
+                showing = true;
+                ad.setFullScreenContentCallback(extraCallbacks());
+                ad.show(activity);
+            }
             preload();
         } else {
             handler.removeCallbacks(retry);
@@ -145,7 +171,93 @@ final class AdsController {
         preload();
     }
 
+    void backgrounded() {
+        if (!showing && !privacyOpen) backgroundAt = SystemClock.elapsedRealtime();
+    }
+
+    private boolean canUseExtras() {
+        return initialized && foreground && !activity.isDestroyed() && !showing && !privacyOpen &&
+            playback == Playback.PLAY && consent.canRequestAds() && displayed < AdSessionReport.DISPLAY_LIMIT;
+    }
+
+    private void loadExtras() {
+        if (!canUseExtras()) return;
+        long now = SystemClock.elapsedRealtime();
+        if (now - openLoadedAt >= 14_400_000L) openAd = null;
+        if (now - rewardLoadedAt >= 3_600_000L) rewardAd = null;
+        int revision = consentRevision;
+        if (openAd == null && !openLoading && !BuildConfig.OPEN_UNIT.isEmpty()) {
+            openLoading = true;
+            AppOpenAd.load(activity, BuildConfig.OPEN_UNIT, new AdRequest.Builder().build(),
+                new AppOpenAd.AppOpenAdLoadCallback() {
+                    @Override public void onAdLoaded(AppOpenAd ad) {
+                        openLoading = false;
+                        if (revision == consentRevision && !activity.isDestroyed()) {
+                            openAd = ad;
+                            openLoadedAt = SystemClock.elapsedRealtime();
+                        }
+                    }
+                    @Override public void onAdFailedToLoad(LoadAdError error) { openLoading = false; }
+                });
+        }
+    }
+
+    void watchBoost(Runnable reward) {
+        if (!canUseExtras() || BuildConfig.REWARD_UNIT.isEmpty()) {
+            Toast.makeText(activity, "Reward ad unavailable.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(activity)
+            .setTitle("Double gold for 3 minutes")
+            .setMessage("Complete a rewarded ad to earn 2× gold from quest victories for 3 minutes.")
+            .setNegativeButton("Skip", null)
+            .setPositiveButton("Watch ad", (dialog, which) -> showBoost(reward))
+            .show();
+    }
+
+    private void showBoost(Runnable reward) {
+        if (!canUseExtras() || rewardLoading) return;
+        if (SystemClock.elapsedRealtime() - rewardLoadedAt >= 3_600_000L) rewardAd = null;
+        if (rewardAd == null) {
+            rewardLoading = true;
+            int revision = consentRevision;
+            RewardedInterstitialAd.load(activity, BuildConfig.REWARD_UNIT, new AdRequest.Builder().build(),
+                new RewardedInterstitialAdLoadCallback() {
+                    @Override public void onAdLoaded(RewardedInterstitialAd ad) {
+                        rewardLoading = false;
+                        if (revision == consentRevision && !activity.isDestroyed()) {
+                            rewardAd = ad;
+                            rewardLoadedAt = SystemClock.elapsedRealtime();
+                            Toast.makeText(activity, "Reward ad ready. Tap the boost button again.", Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                    @Override public void onAdFailedToLoad(LoadAdError error) {
+                        rewardLoading = false;
+                        if (!activity.isDestroyed()) Toast.makeText(activity, "Reward ad unavailable.", Toast.LENGTH_SHORT).show();
+                    }
+                });
+            return;
+        }
+        RewardedInterstitialAd ad = rewardAd;
+        rewardAd = null;
+        showing = true;
+        ad.setFullScreenContentCallback(extraCallbacks());
+        ad.show(activity, item -> reward.run());
+    }
+
+    private FullScreenContentCallback extraCallbacks() {
+        return new FullScreenContentCallback() {
+            @Override public void onAdShowedFullScreenContent() {
+                displayed++;
+                nextAdTime = SystemClock.elapsedRealtime() + COOLDOWN;
+            }
+            @Override public void onAdDismissedFullScreenContent() { showing = false; preload(); }
+            @Override public void onAdFailedToShowFullScreenContent(AdError error) { showing = false; preload(); }
+        };
+    }
+
     private void preload() {
+        loadExtras();
         if (!canLoad() || retryScheduled) return;
         load(BuildConfig.INTERSTITIAL_UNIT, false, consentRevision);
     }
