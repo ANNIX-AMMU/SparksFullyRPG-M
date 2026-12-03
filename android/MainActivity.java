@@ -218,6 +218,15 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public void combatEnded() {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isDestroyed()) ads.combatEnded();
+                }
+            });
+        }
+
+        @JavascriptInterface
         public void completedQuest() {
             runOnUiThread(new Runnable() {
                 @Override public void run() {

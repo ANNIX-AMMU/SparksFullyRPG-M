@@ -15,5 +15,6 @@ final class AdsController {
     String status() { return "Live ads are disabled in this build."; }
     boolean hasPrivacyOptions() { return false; }
     void openPrivacyOptions() {}
+    void combatEnded() {}
     void completedQuest() {}
 }

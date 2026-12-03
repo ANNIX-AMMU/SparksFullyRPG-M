@@ -47,3 +47,6 @@ Deploy the repository's `app-ads.txt` to the root of the public developer
 website listed for the app in its store listing. Check that
 `https://<developer-domain>/app-ads.txt` returns the file. AdMob uses the
 store listing to discover the website.
+
+The first interstitial load is requested when a fight ends, including a loss.
+Loaded ads still display at eligible post-victory replay transitions.

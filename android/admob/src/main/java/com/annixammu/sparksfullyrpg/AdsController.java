@@ -32,6 +32,7 @@ final class AdsController {
     private Button privacyOptions;
     private boolean foreground;
     private boolean initialized;
+    private boolean finishedFight;
     private boolean loading;
     private boolean retryScheduled;
     private int retries;
@@ -139,13 +140,19 @@ final class AdsController {
         }
     }
 
+    void combatEnded() {
+        finishedFight = true;
+        if (ready != null && SystemClock.elapsedRealtime() >= readyUntil) setReadyAd(null);
+        preload();
+    }
+
     private void preload() {
         if (!canLoad() || retryScheduled) return;
         load(BuildConfig.INTERSTITIAL_UNIT, false, consentRevision);
     }
 
     private boolean canLoad() {
-        return playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
+        return finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
             !activity.isDestroyed() && consent.canRequestAds();
     }
 

@@ -522,10 +522,16 @@ function combat(message) {
   queueAutoTurn();
 }
 
+function combatEnded() {
+  const bridge = globalThis.WompGameTransitions;
+  if (bridge && bridge.combatEnded) bridge.combatEnded();
+}
+
 function turn(hit, retaliation, message, grantsWard = false) {
   remaining -= hit;
   if (remaining <= 0) {
     foe.next(message + ' You defeat the ' + foe.name.toLowerCase() + '.');
+    combatEnded();
     return;
   }
   const absorbed = ward ? Math.min(3, retaliation) : 0;
@@ -540,6 +546,7 @@ function turn(hit, retaliation, message, grantsWard = false) {
   }
   if (hp === 0) {
     show('The ember fades', result + ' The ' + foe.name.toLowerCase() + ' defeats you.', [['Try again', start]]);
+    combatEnded();
     return;
   }
   combat(result);
