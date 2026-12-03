@@ -103,6 +103,8 @@ jobs:
           echo "ANDROID_HOME=$sdk_dir" >> "$GITHUB_ENV"
 
       - name: Build SDK APK with ad requests disabled
+        env:
+          ANDROID_CI_MAVEN_MIRROR: "1"
         shell: bash
         run: |
           archive="$RUNNER_TEMP/gradle-8.13-bin.zip"
