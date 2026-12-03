@@ -12,7 +12,7 @@ section{background:#231c23;border:1px solid #69534e;border-radius:18px;padding:2
 small,#stats{color:#e6bd91}
 h2{margin:.5em 0}
 #scene{display:block;width:100%;height:auto;border-radius:10px;background:#151217}
-#scene[hidden]{display:none}
+#scene{touch-action:none} #movement button{touch-action:none;user-select:none;min-width:46px} #movement{margin:.6em 0} #scene[hidden]{display:none}
 #story{min-height:5em}
 #actions{display:flex;gap:10px;flex-wrap:wrap}
 button{min-height:48px;padding:10px 16px;border-radius:8px;border:0;background:#ffcb83;color:#271b19;font:inherit;font-weight:bold;cursor:pointer}
@@ -33,6 +33,9 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 <small>The Ember Road</small>
 <h2 id="place"></h2>
 <canvas id="scene" width="480" height="230" role="img" aria-label="Ember Road illustration" hidden></canvas>
+<div id="movement" hidden>
+<p>Walk into an amber light to continue. At the fork, the bridge is on the left and the trail is on the right. Drag the view to turn.</p>
+<div aria-label="Movement controls"><button data-step="left" aria-label="Walk left">←</button> <button data-step="up" aria-label="Walk forward">↑</button> <button data-step="down" aria-label="Walk backward">↓</button> <button data-step="right" aria-label="Walk right">→</button></div></div>
 <label id="quality-label" hidden>Graphics <select id="quality"></select></label>
 <p id="stats"></p>
 <p id="gold-status">Gold 0</p>
@@ -552,7 +555,7 @@ function createHumanoidKit(renderer) {
   return {add};
 }
 
-globalThis.WompActors = {Scene, createHumanoidKit, graphicsPresets, applyGraphicsPreset};
+globalThis.WompActors = {sphereModel, Scene, createHumanoidKit, graphicsPresets, applyGraphicsPreset};
 })();
 </script>
 <script>
@@ -602,7 +605,10 @@ globalThis.WompActors = {Scene, createHumanoidKit, graphicsPresets, applyGraphic
       this.renderer = new Renderer(canvas);
       this.actors = new WompActors.Scene();
       this.kit = WompActors.createHumanoidKit(this.renderer);
-      this.kit.add(this.actors, 'Human female', [-.83,.17,.75]);
+      this.kit.add(this.actors, 'Human female');
+      this.parts = [...this.actors.objects].map(part => ({part, rest: part.offset.slice(), yaw: part.yaw}));
+      this.round = this.renderer.loadMesh(WompActors.sphereModel());
+      this.angle = 0;
       this.mesh = this.renderer.loadMesh(boxModel());
       this.texture = this.renderer.createTexture(2, 2, new Uint8Array([
         255,255,245,255, 192,194,184,255, 219,217,208,255, 240,235,228,255
@@ -630,19 +636,25 @@ globalThis.WompActors = {Scene, createHumanoidKit, graphicsPresets, applyGraphic
     }
 
     render(name) {
-      const customSurface = this.sceneTexture(name);
-      const [sky, objects] = scenes[name] || scenes['Lantern Post'];
-      const tight = name === 'Cinder hound' || name === 'Kiln warden';
-      if (this.removeOpponent) this.removeOpponent();
-      this.removeOpponent = name === 'Kiln warden'
-        ? this.kit.add(this.actors, 'Vampire male', [1.12,0,-.44]) : null;
-      Object.assign(this.actors.view, {
-        eye: tight ? [2.1,2.1,5.4] : [3.6,3.0,6.2], target: [0,1.32,0], sky
-      });
-      this.actors.render(this.renderer);
-      objects.forEach((object, index) => {
-        this.renderer.draw(this.mesh, index === 1 ? customSurface : this.texture, object);
-      });
+      if (this.name !== name) {
+        this.name = name;
+        this.x = 0;
+        this.z = 2;
+        this.heading = Math.PI;
+        this.stride = 0;
+        if (this.removeOpponent) this.removeOpponent();
+        const opponent = name === 'Kiln warden' ? 'Vampire male' : name === 'Bridgekeeper' ? 'Human male' : null;
+        this.removeOpponent = opponent && this.kit.add(this.actors, opponent, [0,.12,-.65]);
+        this.gates = name === 'Fork in the road' ? [[-1.2,-2],[1.2,-2]]
+          : ['Lantern Post','Ruined kiln'].includes(name) ? [[0,-1.1]] : [];
+        this.reload();
+      }
+      this.draw();
+    }
+
+    reload() {
+      const name = this.name === 'Bridgekeeper' ? 'Cinder hound' : this.name;
+      this.surface = this.sceneTexture(name);
       if (this.patchMesh) {
         this.renderer.releaseMesh(this.patchMesh);
         this.patchMesh = null;
@@ -651,12 +663,47 @@ globalThis.WompActors = {Scene, createHumanoidKit, graphicsPresets, applyGraphic
         const model = globalThis.WompInstalledMeshes && WompInstalledMeshes.readScene(name);
         if (model) {
           this.patchMesh = this.renderer.loadMesh(model);
-          this.renderer.draw(this.patchMesh, customSurface, box([0, 1, 0], [1, 1, 1], [1, 1, 1]));
+
         }
       } catch {
         // A missing or invalid optional mesh leaves the built-in scene playable.
       }
-      this.canvas.setAttribute('aria-label', '3D illustration of ' + name);
+    }
+
+    move(horizontal, forward, dt) {
+      const length = Math.hypot(horizontal,forward);
+      if (!length) return;
+      const speed = 2.8 * dt / length;
+      const dx = horizontal*Math.cos(this.angle) - forward*Math.sin(this.angle);
+      const dz = -horizontal*Math.sin(this.angle) - forward*Math.cos(this.angle);
+      const width = this.name === 'Bridgekeeper' ? .82 : 2.6;
+      this.x = Math.max(-width, Math.min(width, this.x + dx*speed));
+      this.z = Math.max(-2.8, Math.min(3.9, this.z + dz*speed));
+      this.heading = Math.atan2(dx,dz);
+      this.stride += dt*9;
+    }
+
+    draw() {
+      const [sky, objects] = scenes[this.name === 'Bridgekeeper' ? 'Cinder hound' : this.name] || scenes['Lantern Post'];
+      const c = Math.cos(this.heading), s = Math.sin(this.heading);
+      const lift = this.name === 'Bridgekeeper' ? .21 : .02;
+      for (const {part,rest:[x,y,z],yaw} of this.parts) {
+        const swing = y < 1.35 ? Math.sign(x)*Math.sin(this.stride)*.13*(1-y/1.4) : 0;
+        part.offset = [this.x+c*x+s*(z+swing),y+lift,this.z-s*x+c*(z+swing)];
+        part.yaw = yaw+this.heading;
+      }
+      Object.assign(this.actors.view, {
+        eye:[this.x+4.8*Math.sin(this.angle),3.35,this.z+4.8*Math.cos(this.angle)],
+        target:[this.x,1.05,this.z],sky
+      });
+      this.actors.render(this.renderer);
+      objects.forEach((obj,i) => {
+        const mesh = i > 1 && (obj.tint === leaf || obj.tint === ember || obj.tint === stone || obj.tint === wood && obj.scale[0]<.3) ? this.round : this.mesh;
+        this.renderer.draw(mesh, i === 1 ? this.surface : this.texture,obj);
+      });
+      if (this.patchMesh) this.renderer.draw(this.patchMesh,this.surface,box([0,1,0],[1,1,1],[1,1,1]));
+      for (const [x,z] of this.gates) this.renderer.draw(this.round,this.texture,box([x,.13,z],[.8,.24,.8],[1,.65,.16]));
+      this.canvas.setAttribute('aria-label', 'Playable 3D area: '+this.name);
     }
   }
 
@@ -692,21 +739,76 @@ function createIllustration() {
     illustration = new EmberScenes(sceneCanvas);
     applyQuality();
     illustration.render(place.textContent);
-    qualityLabel.hidden = sceneCanvas.hidden = false;
+    document.querySelector('#movement').hidden = qualityLabel.hidden = sceneCanvas.hidden = false;
   } catch {
     illustration = null;
-    qualityLabel.hidden = sceneCanvas.hidden = true;
+    document.querySelector('#movement').hidden = qualityLabel.hidden = sceneCanvas.hidden = true;
   }
 }
 sceneCanvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
-  qualityLabel.hidden = sceneCanvas.hidden = true;
+  document.querySelector('#movement').hidden = qualityLabel.hidden = sceneCanvas.hidden = true;
   illustration = null;
 });
 sceneCanvas.addEventListener('webglcontextrestored', createIllustration);
 window.refreshEmberMesh = () => {
-  if (illustration) illustration.render(place.textContent);
+  if (illustration) { illustration.reload(); illustration.draw(); }
 };
+const pressed = new Map();
+const keys = {w:'up',a:'left',s:'down',d:'right',arrowup:'up',arrowleft:'left',arrowdown:'down',arrowright:'right'};
+let frame = 0, previous = 0, drag = null;
+function walk(now) {
+  frame = 0;
+  if (!illustration || !pressed.size || document.hidden) return;
+  const directions = new Set(pressed.values());
+  illustration.move(Number(directions.has('right'))-Number(directions.has('left')),
+    Number(directions.has('up'))-Number(directions.has('down')), Math.min(.05,(now-previous)/1000));
+  previous = now;
+  illustration.draw();
+  const gate = illustration.gates.findIndex(([x,z]) => Math.hypot(x-illustration.x,z-illustration.z)<.52);
+  if (gate >= 0) {
+    resetInput();
+    actions.children[gate]?.click();
+    return;
+  }
+  frame = requestAnimationFrame(walk);
+}
+function press(id, direction) {
+  pressed.set(id,direction);
+  if (!frame) { previous = performance.now(); frame = requestAnimationFrame(walk); }
+}
+function resetInput() {
+  pressed.clear();
+  drag = null;
+  cancelAnimationFrame(frame);
+  frame = 0;
+}
+window.addEventListener('blur',resetInput);
+document.addEventListener('visibilitychange',resetInput);
+window.addEventListener('keydown',event => {
+  const direction = keys[event.key.toLowerCase()];
+  if (!direction || event.target.tagName === 'SELECT' || !illustration) return;
+  event.preventDefault(); press(event.code,direction);
+});
+window.addEventListener('keyup',event => pressed.delete(event.code));
+for (const button of document.querySelectorAll('[data-step]')) {
+  button.onpointerdown = event => {
+    button.setPointerCapture(event.pointerId);
+    press(event.pointerId,button.dataset.step);
+  };
+  button.onlostpointercapture = event => pressed.delete(event.pointerId);
+}
+sceneCanvas.onpointerdown = event => {
+  drag = {id:event.pointerId,x:event.clientX};
+  sceneCanvas.setPointerCapture(event.pointerId);
+};
+sceneCanvas.onpointermove = event => {
+  if (!illustration || drag?.id !== event.pointerId) return;
+  illustration.angle -= (event.clientX-drag.x)*.009;
+  drag.x = event.clientX;
+  illustration.draw();
+};
+sceneCanvas.onlostpointercapture = () => { drag = null; };
 let hp, tonics, foe, remaining, focus, ward;
 const autoControls = document.querySelector('#auto-controls');
 const autoToggle = document.querySelector('#auto-toggle');
@@ -817,8 +919,8 @@ function start() {
 }
 
 function road() {
-  show('Fork in the road', 'A cinder hound guards the bridge. An old trail cuts through the thornwood toward the kiln.', [
-    ['Cross the bridge', () => encounter('Cinder hound', 12, 4, message => {
+  show('Fork in the road', 'A bridgekeeper guards the bridge. An old trail cuts through the thornwood toward the kiln.', [
+    ['Cross the bridge', () => encounter('Bridgekeeper', 12, 4, message => {
       hasSignet = true;
       kiln(message + ' You equip the Bridgekeeper’s Signet. Each strike now deals 2 extra damage.');
     })],
@@ -938,3 +1040,4 @@ createIllustration();
 </script>
 </body>
 </html>
+
