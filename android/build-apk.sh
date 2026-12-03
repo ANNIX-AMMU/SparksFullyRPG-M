@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}"
 tools_dir="$sdk_dir/build-tools/34.0.0"
 android_jar="$sdk_dir/platforms/android-34/android.jar"
-apk="$PWD/dist/FullySparksRPG-M_0.2.0_Android.apk"
+apk="$PWD/dist/FullySparksRPG-M_0.2.1_Android.apk"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
@@ -13,9 +13,9 @@ mkdir -p dist "$work_dir"/{assets,classes,dex}
 cp index.html "$work_dir/assets/index.html"
 
 javac -source 8 -target 8 -bootclasspath "$android_jar" \
-  -d "$work_dir/classes" android/MainActivity.java
+  -d "$work_dir/classes" android/MainActivity.java android/LivePatchReceiver.java
 "$tools_dir/d8" --min-api 23 --lib "$android_jar" --output "$work_dir/dex" \
-  "$work_dir/classes/com/annixammu/sparksfullyrpg/MainActivity.class"
+  "$work_dir"/classes/com/annixammu/sparksfullyrpg/*.class
 
 "$tools_dir/aapt2" compile --dir android/res -o "$work_dir/resources.zip"
 "$tools_dir/aapt2" link -I "$android_jar" --manifest android/AndroidManifest.xml \
