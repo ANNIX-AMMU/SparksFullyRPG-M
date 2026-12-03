@@ -80,7 +80,14 @@ public final class MainActivity extends Activity {
         patchStatus.setText("Ready to check for 3D resources.");
         patchStatus.setTextColor(0xffe6bd91);
         bar.addView(patchStatus);
-        ads = new AdsController(this, bar);
+        ads = new AdsController(this, bar, new Runnable() {
+            @Override public void run() {
+                if (!isDestroyed()) {
+                    game.evaluateJavascript("window.onWompAdReady && window.onWompAdReady(" +
+                        ads.isInterstitialReady() + ")", null);
+                }
+            }
+        });
         return bar;
     }
 
@@ -144,6 +151,11 @@ public final class MainActivity extends Activity {
     }
 
     public final class GameTransitions {
+        @JavascriptInterface
+        public boolean isInterstitialReady() {
+            return ads.isInterstitialReady();
+        }
+
         @JavascriptInterface
         public void completedQuest() {
             runOnUiThread(new Runnable() {

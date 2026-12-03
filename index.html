@@ -23,6 +23,8 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 .promo-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
 .promo-controls button{min-height:44px;font-size:.9rem;padding:8px 12px}
 #promo-dismiss{background:#473739;color:#fff4df}
+#auto-controls{margin-top:10px}
+#auto-status{min-height:1.5em;margin:4px 0;color:#e6bd91}
 </style>
 <body>
 <main>
@@ -34,6 +36,10 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 <p id="stats"></p>
 <p id="story" aria-live="polite"></p>
 <div id="actions"></div>
+<div id="auto-controls" hidden>
+  <button id="auto-toggle" type="button" aria-pressed="false">Start auto-play</button>
+  <p id="auto-status" role="status"></p>
+</div>
 </section>
 <aside id="house-promo" aria-labelledby="promo-title" hidden>
   <small>Game promotion</small>
@@ -366,8 +372,71 @@ window.refreshEmberMesh = () => {
   if (illustration) illustration.render(place.textContent);
 };
 let hp, tonics, foe, remaining, focus, ward;
+const autoControls = document.querySelector('#auto-controls');
+const autoToggle = document.querySelector('#auto-toggle');
+const autoStatus = document.querySelector('#auto-status');
+let autoTimer = null;
+let autoPlaying = false;
+let inCombat = false;
 
-function show(title, message, choices) {
+function interstitialReady() {
+  const bridge = globalThis.WompGameTransitions;
+  return Boolean(bridge && bridge.isInterstitialReady && bridge.isInterstitialReady());
+}
+
+function stopAuto(message = '') {
+  clearTimeout(autoTimer);
+  autoTimer = null;
+  autoPlaying = false;
+  autoToggle.textContent = 'Start auto-play';
+  autoToggle.setAttribute('aria-pressed', 'false');
+  autoStatus.textContent = message;
+}
+
+function queueAutoTurn() {
+  if (!autoPlaying || autoTimer !== null) return;
+  autoTimer = setTimeout(() => {
+    autoTimer = null;
+    if (interstitialReady()) {
+      stopAuto('Auto-play paused. An ad is ready.');
+      return;
+    }
+    const tonicAvailable = tonics > 0 && hp <= 10;
+    const strikeWins = remaining <= (focus ? 9 : 6);
+    if (strikeWins) strike();
+    else if (tonicAvailable) drinkTonic();
+    else if (!focus) guard();
+    else strike();
+  }, 650);
+}
+
+window.onWompAdReady = ready => {
+  if (ready && autoPlaying) stopAuto('Auto-play paused. An ad is ready.');
+};
+autoToggle.addEventListener('click', () => {
+  if (autoPlaying) {
+    stopAuto('Auto-play paused.');
+    return;
+  }
+  if (!inCombat) return;
+  if (interstitialReady()) {
+    stopAuto('Auto-play paused. An ad is ready.');
+    return;
+  }
+  autoPlaying = true;
+  autoToggle.textContent = 'Pause auto-play';
+  autoToggle.setAttribute('aria-pressed', 'true');
+  autoStatus.textContent = 'Auto-play active.';
+  queueAutoTurn();
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && autoPlaying) stopAuto('Auto-play paused.');
+});
+
+function show(title, message, choices, combatScreen = false) {
+  inCombat = combatScreen;
+  autoControls.hidden = !combatScreen;
+  if (!combatScreen) stopAuto();
   const houseAds = globalThis.WompHouseAds;
   if (houseAds) houseAds.update(title);
   if (place.textContent !== title) {
@@ -384,6 +453,7 @@ function show(title, message, choices) {
     button.textContent = label;
     button.onclick = () => {
       if (!actions.contains(button)) return;
+      if (autoPlaying) stopAuto('Auto-play paused.');
       action();
       const sameAction = place.textContent === title
         ? Array.from(actions.children).find(choice => choice.textContent === label)
@@ -426,28 +496,30 @@ function encounter(name, health, damage, next) {
   combat(name + ' blocks your path.');
 }
 
+function strike() {
+  const damage = focus ? 9 : 6;
+  const prefix = focus ? 'Ember Focus boosts your strike to ' : 'Your strike deals ';
+  focus = false;
+  turn(damage, foe.damage, prefix + damage + ' damage.');
+}
+
+function guard() {
+  focus = true;
+  turn(3, Math.max(1, foe.damage - 4), 'Your guarded jab deals 3 damage and readies Ember Focus.');
+}
+
+function drinkTonic() {
+  tonics--;
+  const healed = Math.min(10, 24 - hp);
+  hp += healed;
+  turn(0, foe.damage, 'The tonic restores ' + healed + ' health.', true);
+}
+
 function combat(message) {
-  const choices = [
-    ['Strike', () => {
-      const damage = focus ? 9 : 6;
-      const prefix = focus ? 'Ember Focus boosts your strike to ' : 'Your strike deals ';
-      focus = false;
-      turn(damage, foe.damage, prefix + damage + ' damage.');
-    }],
-    ['Guard and jab', () => {
-      focus = true;
-      turn(3, Math.max(1, foe.damage - 4), 'Your guarded jab deals 3 damage and readies Ember Focus.');
-    }]
-  ];
-  if (tonics && hp < 24) {
-    choices.push(['Drink tonic', () => {
-      tonics--;
-      const healed = Math.min(10, 24 - hp);
-      hp += healed;
-      turn(0, foe.damage, 'The tonic restores ' + healed + ' health.', true);
-    }]);
-  }
-  show(foe.name, message + ' Enemy health ' + remaining + '.', choices);
+  const choices = [['Strike', strike], ['Guard and jab', guard]];
+  if (tonics && hp < 24) choices.push(['Drink tonic', drinkTonic]);
+  show(foe.name, message + ' Enemy health ' + remaining + '.', choices, true);
+  queueAutoTurn();
 }
 
 function turn(hit, retaliation, message, grantsWard = false) {

@@ -4,8 +4,9 @@ import android.app.Activity;
 import android.widget.LinearLayout;
 
 final class AdsController {
-    AdsController(Activity activity, LinearLayout bar) {}
+    AdsController(Activity activity, LinearLayout bar, Runnable readinessChanged) {}
     void start() {}
     void setForeground(boolean foreground) {}
+    boolean isInterstitialReady() { return false; }
     void completedQuest() {}
 }

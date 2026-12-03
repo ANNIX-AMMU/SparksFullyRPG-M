@@ -27,6 +27,7 @@ final class AdsController {
     private static final int QUESTS_PER_AD = 3;
     private final Activity activity;
     private final LinearLayout bar;
+    private final Runnable readinessChanged;
     private ConsentInformation consent;
     private Button privacyOptions;
     private boolean foreground;
@@ -45,12 +46,13 @@ final class AdsController {
     private int consentRevision;
     private int completed;
     private long nextAdTime;
-    private long loadedAt;
+    private volatile long readyUntil;
     private InterstitialAd ready;
 
-    AdsController(Activity activity, LinearLayout bar) {
+    AdsController(Activity activity, LinearLayout bar, Runnable readinessChanged) {
         this.activity = activity;
         this.bar = bar;
+        this.readinessChanged = readinessChanged;
     }
 
     void start() {
@@ -80,7 +82,7 @@ final class AdsController {
     private void openPrivacyOptions() {
         if (privacyOpen) return;
         privacyOpen = true;
-        ready = null;
+        setReadyAd(null);
         consentRevision++;
         UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
             privacyOpen = false;
@@ -134,10 +136,9 @@ final class AdsController {
                     loading = false;
                     if (!activity.isDestroyed() && !privacyOpen && consent.canRequestAds() &&
                         revision == consentRevision) {
-                        ready = ad;
+                        setReadyAd(ad);
                         retries = 0;
                         Log.i(TAG, fallback ? "Fallback interstitial ready." : "Primary interstitial ready.");
-                        loadedAt = SystemClock.elapsedRealtime();
                     }
                 }
                 @Override public void onAdFailedToLoad(LoadAdError error) {
@@ -156,17 +157,27 @@ final class AdsController {
             });
     }
 
+    boolean isInterstitialReady() {
+        return SystemClock.elapsedRealtime() < readyUntil;
+    }
+
+    private void setReadyAd(InterstitialAd ad) {
+        ready = ad;
+        readyUntil = ad == null ? 0 : SystemClock.elapsedRealtime() + 3_600_000L;
+        readinessChanged.run();
+    }
+
     void completedQuest() {
         if (consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
         completed++;
         long now = SystemClock.elapsedRealtime();
-        if (ready != null && now - loadedAt >= 3_600_000L) ready = null;
+        if (ready != null && !isInterstitialReady()) setReadyAd(null);
         if (ready == null || (shownBefore && completed < QUESTS_PER_AD) || now < nextAdTime) {
             preload();
             return;
         }
         InterstitialAd ad = ready;
-        ready = null;
+        setReadyAd(null);
         showing = true;
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
             @Override public void onAdShowedFullScreenContent() {
