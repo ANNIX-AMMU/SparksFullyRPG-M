@@ -17,6 +17,12 @@ h2{margin:.5em 0}
 #actions{display:flex;gap:10px;flex-wrap:wrap}
 button{min-height:48px;padding:10px 16px;border-radius:8px;border:0;background:#ffcb83;color:#271b19;font:inherit;font-weight:bold;cursor:pointer}
 button:focus-visible{outline:3px solid white;outline-offset:3px}
+#house-promo{margin-top:12px;padding:14px;border:1px solid #614936;border-radius:12px;background:#292022}
+#house-promo p{margin:4px 0}
+#house-promo strong{display:block;color:#fff4df}
+.promo-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.promo-controls button{min-height:44px;font-size:.9rem;padding:8px 12px}
+#promo-dismiss{background:#473739;color:#fff4df}
 </style>
 <body>
 <main>
@@ -29,7 +35,18 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 <p id="story" aria-live="polite"></p>
 <div id="actions"></div>
 </section>
+<aside id="house-promo" aria-labelledby="promo-title" hidden>
+  <small>Game promotion</small>
+  <strong id="promo-title"></strong>
+  <p id="promo-copy"></p>
+  <div class="promo-controls">
+    <button id="promo-action" type="button" aria-controls="promo-details" aria-expanded="false"></button>
+    <button id="promo-dismiss" type="button">Dismiss promotion</button>
+  </div>
+  <p id="promo-details" hidden></p>
+</aside>
 </main>
+<script src="./resources/ads/house-ads.js"></script>
 <!-- WompGamesEngine src/graphics.js is bundled for offline Android and browser play. -->
 <script>
 (function (root) {
@@ -351,6 +368,8 @@ window.refreshEmberMesh = () => {
 let hp, tonics, foe, remaining, focus, ward;
 
 function show(title, message, choices) {
+  const houseAds = globalThis.WompHouseAds;
+  if (houseAds) houseAds.update(title);
   if (place.textContent !== title) {
     place.textContent = title;
     if (illustration) illustration.render(title);

@@ -5,12 +5,14 @@ cd "$(dirname "$0")/.."
 sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}"
 tools_dir="$sdk_dir/build-tools/34.0.0"
 android_jar="$sdk_dir/platforms/android-34/android.jar"
-apk="$PWD/dist/FullySparksRPG-M_0.2.7_Android.apk"
+apk="$PWD/dist/FullySparksRPG-M_0.2.8_Android.apk"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
 mkdir -p dist "$work_dir"/{assets,classes,dex}
 cp index.html "$work_dir/assets/index.html"
+mkdir -p "$work_dir/assets/resources/ads"
+cp resources/ads/house-ads.js "$work_dir/assets/resources/ads/"
 cp resources/live-patch/ember-road.resources.pack "$work_dir/assets/"
 
 javac -source 8 -target 8 -bootclasspath "$android_jar" \
@@ -36,3 +38,4 @@ fi
 "$tools_dir/apksigner" verify "$apk"
 unzip -p "$apk" assets/index.html | cmp index.html
 unzip -p "$apk" assets/ember-road.resources.pack | cmp resources/live-patch/ember-road.resources.pack
+unzip -p "$apk" assets/resources/ads/house-ads.js | cmp resources/ads/house-ads.js
