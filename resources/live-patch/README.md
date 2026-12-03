@@ -33,6 +33,20 @@ authenticity relies on HTTPS and the RPG repository's release publishing access.
 The previous patch remains on disk, so a second patch can require about 140 GB
 in total. Android's Clear storage action removes installed and staged patches.
 
-The payload files are opaque resources. The current RPG renderer still loads
-its built-in scenes. A mesh-pack format and streaming asset loader are needed
-before these downloaded resources can appear in a scene.
+## Render meshes in installed patches
+
+Build a mesh pack before running the release packer:
+
+```sh
+python3 resources/live-patch/mesh_pack.py \
+  --scene 'Ruined kiln=/path/to/kiln.json' \
+  --bulk /path/to/large-mesh-assets.bin --out /path/to/mesh.pack
+```
+
+The pack begins with a 4 KiB catalog followed by raw indexed Womp mesh JSON
+records and optional bulk data. Each renderable scene record is capped at
+512 KiB and can cross a release-chunk boundary. Vertices contain XYZ position,
+XYZ normal and UV. The game reads only the named scene record, draws it over
+the built-in environment, and releases its GPU buffers when changing scenes.
+Missing or invalid records leave the built-in scene visible. Trailing bulk
+bytes and the separate resource payload are stored but have no renderer.

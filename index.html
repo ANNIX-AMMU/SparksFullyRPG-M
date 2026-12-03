@@ -267,6 +267,21 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       const tight = name === 'Cinder hound' || name === 'Kiln warden';
       this.renderer.begin({eye: tight ? [3.7,2.5,4.5] : [4.9,3.55,6.5], target: [0,.65,-.45], sky});
       for (const object of objects) this.renderer.draw(this.mesh, this.texture, object);
+      if (this.patchMesh) {
+        const gl = this.renderer.gl;
+        gl.deleteBuffer(this.patchMesh.positions);
+        gl.deleteBuffer(this.patchMesh.elements);
+        this.patchMesh = null;
+      }
+      try {
+        const model = globalThis.WompInstalledMeshes && WompInstalledMeshes.readScene(name);
+        if (model) {
+          this.patchMesh = this.renderer.loadMesh(model);
+          this.renderer.draw(this.patchMesh, this.texture, box([0, 1, 0], [1, 1, 1], [1, 1, 1]));
+        }
+      } catch {
+        // A missing or invalid optional mesh leaves the built-in scene playable.
+      }
       this.canvas.setAttribute('aria-label', '3D illustration of ' + name);
     }
   }
@@ -297,6 +312,9 @@ sceneCanvas.addEventListener('webglcontextlost', event => {
   illustration = null;
 });
 sceneCanvas.addEventListener('webglcontextrestored', createIllustration);
+window.refreshEmberMesh = () => {
+  if (illustration) illustration.render(place.textContent);
+};
 let hp, tonics, foe, remaining;
 
 function show(title, message, choices) {
