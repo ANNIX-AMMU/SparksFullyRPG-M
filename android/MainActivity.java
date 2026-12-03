@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
 import android.os.Bundle;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.JavascriptInterface;
@@ -22,6 +23,7 @@ public final class MainActivity extends Activity {
     private TextView patchStatus;
     private WebView game;
     private AdsController ads;
+    private AlertDialog adManagerDialog;
 
     @Override
     protected void onCreate(Bundle state) {
@@ -60,6 +62,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showAdManager() {
+        if (adManagerDialog != null) return;
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
         int pad = Math.round(24 * getResources().getDisplayMetrics().density);
@@ -96,13 +99,29 @@ public final class MainActivity extends Activity {
                 }
             });
         }
-        dialog.show();
+        adManagerDialog = dialog.create();
+        final Runnable refresh = new Runnable() {
+            @Override public void run() {
+                if (adManagerDialog == null || isDestroyed()) return;
+                refreshAdStatus(status);
+                status.postDelayed(this, 1_000L);
+            }
+        };
+        adManagerDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface dialog) {
+                status.removeCallbacks(refresh);
+                adManagerDialog = null;
+            }
+        });
+        adManagerDialog.show();
+        status.post(refresh);
     }
 
     private void refreshAdStatus(TextView status) {
         String summary = ads.reportingSummary();
-        status.setText(ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount() +
-            (summary.isEmpty() ? "" : "\n\n" + summary));
+        String text = ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount() +
+            (summary.isEmpty() ? "" : "\n\nLive Ad Reporting (USD)\n" + summary);
+        if (!TextUtils.equals(status.getText(), text)) status.setText(text);
     }
 
     private View createUpdateBar() {
@@ -252,6 +271,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (adManagerDialog != null) adManagerDialog.dismiss();
         if (patchThread != null) patchThread.interrupt();
         if (game != null) {
             game.removeJavascriptInterface("WompInstalledMeshes");

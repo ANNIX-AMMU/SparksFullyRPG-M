@@ -56,3 +56,6 @@ session activity for both units. It ignores non-USD paid events, caps each USD
 display and the combined total at $99,999.90, and caps successful displays at
 99,999 per activity session. Enable impression-level ad revenue in AdMob to
 receive paid-event values.
+
+**Live Ad Reporting (USD)** refreshes once a second while Ad Manager is open.
+Totals are for the current activity session and use callbacks from the SDK.
