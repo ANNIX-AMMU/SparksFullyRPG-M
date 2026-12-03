@@ -45,6 +45,7 @@ final class AdsController {
     private boolean privacyOpen;
     private int consentRevision;
     private int completed;
+    private int displayed;
     private long nextAdTime;
     private volatile long readyUntil;
     private InterstitialAd ready;
@@ -74,13 +75,11 @@ final class AdsController {
     }
 
     private void updatePrivacyButton() {
-        boolean required = consent.getPrivacyOptionsRequirementStatus()
-            == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
-        privacyOptions.setVisibility(required ? View.VISIBLE : View.GONE);
+        privacyOptions.setVisibility(hasPrivacyOptions() ? View.VISIBLE : View.GONE);
     }
 
-    private void openPrivacyOptions() {
-        if (privacyOpen) return;
+    void openPrivacyOptions() {
+        if (!hasPrivacyOptions() || privacyOpen) return;
         privacyOpen = true;
         setReadyAd(null);
         consentRevision++;
@@ -157,6 +156,24 @@ final class AdsController {
             });
     }
 
+    int displayCount() { return displayed; }
+
+    boolean hasPrivacyOptions() {
+        return consent != null && consent.getPrivacyOptionsRequirementStatus()
+            == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
+    }
+
+    String status() {
+        if (consent == null) return "Live ads are disabled in this build.";
+        if (!consent.canRequestAds()) return "Waiting for permission to request ads.";
+        if (showing) return "An interstitial is displaying.";
+        if (isInterstitialReady()) return "An interstitial is loaded and can show on an eligible replay.";
+        if (loading) return "Loading an interstitial.";
+        if (retryScheduled) return "Ad load failed. A retry is scheduled.";
+        if (!initialized) return "Initializing AdMob.";
+        return "No interstitial is ready. The game will continue.";
+    }
+
     boolean isInterstitialReady() {
         return SystemClock.elapsedRealtime() < readyUntil;
     }
@@ -181,6 +198,7 @@ final class AdsController {
         showing = true;
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
             @Override public void onAdShowedFullScreenContent() {
+                displayed++;
                 shownBefore = true;
                 completed = 0;
                 nextAdTime = SystemClock.elapsedRealtime() + COOLDOWN;

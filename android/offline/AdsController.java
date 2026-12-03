@@ -8,5 +8,9 @@ final class AdsController {
     void start() {}
     void setForeground(boolean foreground) {}
     boolean isInterstitialReady() { return false; }
+    int displayCount() { return 0; }
+    String status() { return "Live ads are disabled in this build."; }
+    boolean hasPrivacyOptions() { return false; }
+    void openPrivacyOptions() {}
     void completedQuest() {}
 }

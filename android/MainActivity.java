@@ -9,6 +9,7 @@ import android.view.View;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebView;
 import android.widget.Button;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -35,11 +36,42 @@ public final class MainActivity extends Activity {
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.addView(createUpdateBar());
         layout.addView(game, new LinearLayout.LayoutParams(-1, 0, 1));
+        layout.addView(createBottomBar());
         setContentView(layout);
         game.addJavascriptInterface(new InstalledMeshPack(getFilesDir(), getAssets()), "WompInstalledMeshes");
         game.addJavascriptInterface(new GameTransitions(), "WompGameTransitions");
         ads.start();
         game.loadUrl("file:///android_asset/index.html");
+    }
+
+    private View createBottomBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xff231c23);
+        ImageButton manager = new ImageButton(this);
+        manager.setImageResource(android.R.drawable.ic_menu_manage);
+        manager.setContentDescription("Ad Manager");
+        int size = Math.round(48 * getResources().getDisplayMetrics().density);
+        bar.addView(manager, new LinearLayout.LayoutParams(size, size));
+        manager.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showAdManager(); }
+        });
+        return bar;
+    }
+
+    private void showAdManager() {
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+            .setTitle("Ad Manager")
+            .setMessage(ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount())
+            .setPositiveButton("Close", null);
+        if (ads.hasPrivacyOptions()) {
+            dialog.setNeutralButton("Ad privacy options", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    ads.openPrivacyOptions();
+                }
+            });
+        }
+        dialog.show();
     }
 
     private View createUpdateBar() {
