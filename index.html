@@ -403,9 +403,10 @@ function queueAutoTurn() {
       return;
     }
     const tonicAvailable = tonics > 0 && hp <= 10;
-    const strikeWins = remaining <= (focus ? 9 : 6);
+    const strikeWins = remaining <= (focus ? 9 : 6) + (hasSignet ? 2 : 0);
     if (strikeWins) strike();
     else if (tonicAvailable) drinkTonic();
+    else if (emberCharge === 2) emberSurge();
     else if (!focus) guard();
     else strike();
   }, 650);
@@ -465,7 +466,12 @@ function show(title, message, choices, combatScreen = false) {
   }
 }
 
+let emberCharge = 0;
+let hasSignet = false;
+
 function start() {
+  emberCharge = 0;
+  hasSignet = false;
   hp = 24;
   tonics = 2;
   focus = false;
@@ -477,7 +483,10 @@ function start() {
 
 function road() {
   show('Fork in the road', 'A cinder hound guards the bridge. An old trail cuts through the thornwood toward the kiln.', [
-    ['Cross the bridge', () => encounter('Cinder hound', 12, 4, kiln)],
+    ['Cross the bridge', () => encounter('Cinder hound', 12, 4, message => {
+      hasSignet = true;
+      kiln(message + ' You equip the Bridgekeeper’s Signet. Each strike now deals 2 extra damage.');
+    })],
     ['Take the thornwood trail', () => {
       hp -= 3;
       kiln('You slip past the bridge, but the thorns cost you 3 health.');
@@ -498,10 +507,16 @@ function encounter(name, health, damage, next) {
 }
 
 function strike() {
-  const damage = focus ? 9 : 6;
+  const damage = (focus ? 9 : 6) + (hasSignet ? 2 : 0);
   const prefix = focus ? 'Ember Focus boosts your strike to ' : 'Your strike deals ';
   focus = false;
   turn(damage, foe.damage, prefix + damage + ' damage.');
+}
+
+function emberSurge() {
+  if (emberCharge < 2) return;
+  emberCharge = 0;
+  turn(12, Math.max(0, foe.damage - 3), 'Ember Surge deals 12 damage and deflects up to 3 incoming damage.', false, false);
 }
 
 function guard() {
@@ -518,8 +533,9 @@ function drinkTonic() {
 
 function combat(message) {
   const choices = [['Strike', strike], ['Guard and jab', guard]];
+  if (emberCharge === 2) choices.push(['Unleash Ember Surge', emberSurge]);
   if (tonics && hp < 24) choices.push(['Drink tonic', drinkTonic]);
-  show(foe.name, message + ' Enemy health ' + remaining + '.', choices, true);
+  show(foe.name, message + ' Enemy health ' + remaining + '. Ember charge ' + emberCharge + '/2.', choices, true);
   queueAutoTurn();
 }
 
@@ -528,7 +544,8 @@ function combatEnded() {
   if (bridge && bridge.combatEnded) bridge.combatEnded();
 }
 
-function turn(hit, retaliation, message, grantsWard = false) {
+function turn(hit, retaliation, message, grantsWard = false, buildsCharge = true) {
+  if (buildsCharge && hit > 0) emberCharge = Math.min(2, emberCharge + 1);
   remaining -= hit;
   if (remaining <= 0) {
     foe.next(message + ' You defeat the ' + foe.name.toLowerCase() + '.');
