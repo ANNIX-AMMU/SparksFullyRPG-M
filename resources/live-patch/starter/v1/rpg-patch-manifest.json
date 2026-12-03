@@ -1,0 +1,28 @@
+{
+  "schema": 1,
+  "tag": "rpg-data-starter-v1",
+  "sequence": 0,
+  "total_bytes": 96991,
+  "files": {
+    "mesh": {
+      "bytes": 83081,
+      "parts": [
+        {
+          "name": "mesh-000.bin",
+          "bytes": 83081,
+          "sha256": "291fba39b3ad29dfd61e6224ea42b04bdd7593542c55e3cbe334484453e772f6"
+        }
+      ]
+    },
+    "resources": {
+      "bytes": 13910,
+      "parts": [
+        {
+          "name": "resources-000.bin",
+          "bytes": 13910,
+          "sha256": "0d0569d163693889110cd6cdbb2309dd9dc1abc7895cb4561a31b69ef57db02e"
+        }
+      ]
+    }
+  }
+}

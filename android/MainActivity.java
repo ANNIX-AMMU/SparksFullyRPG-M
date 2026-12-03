@@ -32,7 +32,7 @@ public final class MainActivity extends Activity {
             @Override public void onClick(View view) {
                 new AlertDialog.Builder(MainActivity.this)
             .setTitle("Install a resource patch?")
-            .setMessage("A new patch can download up to 70 GB. Use Wi-Fi and keep the app open. Verified chunks are reused if the download is interrupted.")
+            .setMessage("Production patches can download up to 70 GB. If no production patch is available, the app checks for the small Ember Road starter patch. Keep the app open. Verified chunks are reused if the download is interrupted.")
             .setNegativeButton("Cancel", null)
             .setPositiveButton("Check GitHub", new DialogInterface.OnClickListener() {
                         @Override public void onClick(DialogInterface dialog, int choice) { fetchPatch(); }

@@ -26,7 +26,11 @@ gh release edit "$tag" --repo "$repo" --draft=false --latest
 ```
 
 The Android **Resource updates** button reads the manifest from the latest
-public release and fetches assets by tag. The receiver checks free space,
+public release and fetches assets by tag. When the release manifest returns
+HTTP 404, Android 0.2.6 and later use the GitHub-hosted starter pack in
+`starter/v1`. The starter channel is limited to 1 MiB and cannot replace
+an installed production patch. The production size rules still apply to
+GitHub Releases. The receiver checks free space,
 streams and verifies each chunk, and reuses verified chunks after interruption.
 The active manifest changes only after all expected chunks verify. Release
 authenticity relies on HTTPS and the RPG repository's release publishing access.

@@ -14,6 +14,10 @@ import javax.net.ssl.HttpsURLConnection;
 final class LivePatchReceiver {
     private static final String RELEASES =
         "https://github.com/ANNIX-AMMU/SparksFullyRPG-M/releases/";
+    private static final String STARTER =
+        "https://raw.githubusercontent.com/ANNIX-AMMU/SparksFullyRPG-M/refs/heads/prototype/ember-road/resources/live-patch/starter/v1/";
+    private static final String STARTER_TAG = "rpg-data-starter-v1";
+    private static final long STARTER_MAX = 1_048_576L;
     private static final String MANIFEST = "rpg-patch-manifest.json";
     private static final long PATCH_MAX = 70_000_000_000L;
     private static final long MESH_MIN = 20_000_000_000L;
@@ -31,21 +35,33 @@ final class LivePatchReceiver {
 
     String install(Progress progress) throws Exception {
         if (!root.isDirectory() && !root.mkdirs()) throw new IOException("Cannot create patch directory.");
-        byte[] bytes = remoteManifest();
+        boolean starter = false;
+        byte[] bytes;
+        try {
+            bytes = remoteManifest(RELEASES + "latest/download/" + MANIFEST);
+        } catch (FileNotFoundException noResourceRelease) {
+            starter = true;
+            bytes = remoteManifest(STARTER + MANIFEST);
+        }
         JSONObject manifest = new JSONObject(new String(bytes, "UTF-8"));
         String tag = manifest.getString("tag");
         long seq = manifest.getLong("sequence");
         long total = manifest.getLong("total_bytes");
-        if (!tag.matches("rpg-data-[A-Za-z0-9][A-Za-z0-9._-]{0,70}") ||
-            manifest.getInt("schema") != 1 || seq < 1 || seq > 9_007_199_254_740_991L ||
-            total <= MESH_MIN || total > PATCH_MAX) throw new IOException("Unsupported patch manifest.");
+        long minMesh = starter ? 4096L : MESH_MIN;
+        boolean validChannel = starter
+            ? STARTER_TAG.equals(tag) && seq == 0 && total <= STARTER_MAX
+            : tag.matches("rpg-data-[A-Za-z0-9][A-Za-z0-9._-]{0,70}") &&
+              seq >= 1 && seq <= 9_007_199_254_740_991L && total <= PATCH_MAX;
+        if (manifest.getInt("schema") != 1 || !validChannel || total <= minMesh) {
+            throw new IOException("Unsupported patch manifest.");
+        }
 
         JSONObject files = manifest.getJSONObject("files");
         JSONObject mesh = files.getJSONObject("mesh");
         JSONObject resources = files.getJSONObject("resources");
         long meshSize = mesh.getLong("bytes");
         long resourceSize = resources.getLong("bytes");
-        if (meshSize < MESH_MIN || meshSize >= total || resourceSize != total - meshSize) {
+        if (meshSize < minMesh || meshSize >= total || resourceSize != total - meshSize) {
             throw new IOException("Patch payload sizes do not match.");
         }
         List<Part> parts = new ArrayList<>();
@@ -80,10 +96,11 @@ final class LivePatchReceiver {
         if (staging.getUsableSpace() < missing + 8_388_608L) {
             throw new IOException("Need " + missing + " bytes of free storage, plus working space.");
         }
+        String patchBase = starter ? STARTER : RELEASES + "download/" + tag + "/";
         for (int i = 0; i < pending.size(); i++) {
             Part part = pending.get(i);
             progress.report("Downloading chunk " + (i + 1) + " of " + pending.size());
-            download(tag, staging, part);
+            download(patchBase, staging, part);
         }
         FileOutputStream pointer = active.startWrite();
         try {
@@ -93,7 +110,7 @@ final class LivePatchReceiver {
             active.failWrite(pointer);
             throw failure;
         }
-        return "Resource patch " + tag + " installed.";
+        return starter ? "Ember Road starter resource patch installed." : "Resource patch " + tag + " installed.";
     }
 
     private static void readParts(List<Part> parts, JSONObject file, String prefix, long size)
@@ -115,8 +132,8 @@ final class LivePatchReceiver {
         }
     }
 
-    private static byte[] remoteManifest() throws Exception {
-        HttpsURLConnection connection = open(RELEASES + "latest/download/" + MANIFEST);
+    private static byte[] remoteManifest(String address) throws Exception {
+        HttpsURLConnection connection = open(address);
         try (InputStream in = connection.getInputStream();
              ByteArrayOutputStream out = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[8192];
@@ -135,7 +152,7 @@ final class LivePatchReceiver {
             if (!url.getProtocol().equals("https") || url.getUserInfo() != null ||
                 (url.getPort() != -1 && url.getPort() != 443) ||
                 !(host.equals("github.com") || host.equals("release-assets.githubusercontent.com") ||
-                  host.equals("objects.githubusercontent.com"))) throw new IOException("Untrusted release URL.");
+                  host.equals("objects.githubusercontent.com") || host.equals("raw.githubusercontent.com"))) throw new IOException("Untrusted release URL.");
             HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setConnectTimeout(20_000);
@@ -145,7 +162,8 @@ final class LivePatchReceiver {
                 if (status == 200) return connection;
                 String next = connection.getHeaderField("Location");
                 if (status < 300 || status >= 400 || next == null) {
-                    throw new IOException(status == 404 ? "No public resource patch found." : "GitHub returned HTTP " + status);
+                    if (status == 404) throw new FileNotFoundException("GitHub resource file is missing.");
+                    throw new IOException("GitHub returned HTTP " + status);
                 }
                 url = new URL(url, next);
             } catch (Exception failure) {
@@ -157,10 +175,10 @@ final class LivePatchReceiver {
         throw new IOException("Too many release redirects.");
     }
 
-    private static void download(String tag, File staging, Part part) throws Exception {
+    private static void download(String patchBase, File staging, Part part) throws Exception {
         File temporary = new File(staging, part.name + ".partial");
         File target = new File(staging, part.name);
-        HttpsURLConnection connection = open(RELEASES + "download/" + tag + "/" + part.name);
+        HttpsURLConnection connection = open(patchBase + part.name);
         try {
             try (InputStream in = connection.getInputStream();
                  FileOutputStream out = new FileOutputStream(temporary)) {
