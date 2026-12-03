@@ -2,7 +2,7 @@ plugins {
     id 'com.android.application' version '8.11.1'
 }
 
-def unit = providers.gradleProperty('admobInterstitialUnit').orElse('ca-app-pub-7684498248183084/4597132115').get()
+def unit = providers.gradleProperty('admobInterstitialUnit').orElse('ca-app-pub-7684498248183084/1545086653').get()
 if (unit && (!(unit ==~ /ca-app-pub-[0-9]{16}\/[0-9]{10}/) ||
         unit == 'ca-app-pub-3940256099942544/1033173712')) {
     throw new GradleException('Set admobInterstitialUnit to a production Android interstitial unit. The Google test unit is excluded.')
@@ -33,13 +33,19 @@ android {
         applicationId 'com.annixammu.sparksfullyrpg'
         minSdk 24
         targetSdk 34
-        versionCode 13
-        versionName '0.2.10'
+        versionCode 14
+        versionName '0.2.11'
     }
     buildFeatures { buildConfig true }
     buildTypes {
-        debug { buildConfigField 'String', 'INTERSTITIAL_UNIT', '""' }
-        release { buildConfigField 'String', 'INTERSTITIAL_UNIT', '"' + unit + '"' }
+        debug {
+            buildConfigField 'String', 'INTERSTITIAL_UNIT', '""'
+            buildConfigField 'String', 'INTERSTITIAL_FALLBACK_UNIT', '""'
+        }
+        release {
+            buildConfigField 'String', 'INTERSTITIAL_UNIT', '"' + unit + '"'
+            buildConfigField 'String', 'INTERSTITIAL_FALLBACK_UNIT', '"ca-app-pub-7684498248183084/4597132115"'
+        }
     }
     sourceSets {
         main {

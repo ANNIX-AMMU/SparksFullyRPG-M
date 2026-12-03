@@ -23,7 +23,8 @@ gradle -p android/admob assembleDebug
 ```
 
 Debug APKs ship the SDK with ad requests disabled. Release builds use the
-configured production interstitial unit ending in `/4597132115`:
+primary production interstitial unit ending in `/1545086653`, with
+`/4597132115` as the fallback when the primary request fails:
 
 ```sh
 gradle -p android/admob assembleRelease
@@ -35,8 +36,10 @@ AdMob's Privacy & messaging settings.
 
 The app requests consent information before loading ads and exposes privacy
 options when required. A loaded interstitial is eligible only on **Play
-again** after a victory, after at least three completed quests and with a
-three-minute minimum between displays in the same activity.
+again** after a victory, starting with the first completed quest. Later ads require three more completed
+quests and a three-minute minimum between displays. Failed loads try the fallback
+unit and retry in the foreground with bounded backoff. Android Logcat reports
+load and display errors under `WompAdMob`.
 
 ## Authorized seller file
 

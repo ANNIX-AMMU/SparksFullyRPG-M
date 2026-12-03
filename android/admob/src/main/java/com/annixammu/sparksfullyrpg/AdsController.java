@@ -1,7 +1,10 @@
 package com.annixammu.sparksfullyrpg;
 
 import android.app.Activity;
+import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
@@ -18,6 +21,8 @@ import com.google.android.ump.ConsentRequestParameters;
 import com.google.android.ump.UserMessagingPlatform;
 
 final class AdsController {
+    private static final String TAG = "WompAdMob";
+    private static final long[] RETRY_DELAYS = {5_000L, 15_000L, 30_000L};
     private static final long COOLDOWN = 180_000L;
     private static final int QUESTS_PER_AD = 3;
     private final Activity activity;
@@ -27,6 +32,14 @@ final class AdsController {
     private boolean foreground;
     private boolean initialized;
     private boolean loading;
+    private boolean retryScheduled;
+    private int retries;
+    private boolean shownBefore;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable retry = () -> {
+        retryScheduled = false;
+        preload();
+    };
     private boolean privacyOpen;
     private int consentRevision;
     private int completed;
@@ -52,9 +65,9 @@ final class AdsController {
                 if (activity.isDestroyed()) return;
                 updatePrivacyButton();
                 UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity,
-                    error -> afterConsent());
+                    error -> afterConsent(error == null ? null : error.getMessage()));
             },
-            error -> afterConsent());
+            error -> afterConsent(error == null ? null : error.getMessage()));
     }
 
     private void updatePrivacyButton() {
@@ -70,14 +83,18 @@ final class AdsController {
         consentRevision++;
         UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
             privacyOpen = false;
-            afterConsent();
+            afterConsent(error == null ? null : error.getMessage());
         });
     }
 
-    private void afterConsent() {
+    private void afterConsent(String error) {
         if (activity.isDestroyed()) return;
         updatePrivacyButton();
-        if (!consent.canRequestAds()) return;
+        if (error != null) Log.w(TAG, "Ad consent update: " + error);
+        if (!consent.canRequestAds()) {
+            Log.i(TAG, "Ad requests unavailable under current consent state.");
+            return;
+        }
         if (initialized) {
             preload();
             return;
@@ -90,25 +107,51 @@ final class AdsController {
 
     void setForeground(boolean foreground) {
         this.foreground = foreground;
-        if (foreground) preload();
+        if (foreground) {
+            preload();
+        } else {
+            handler.removeCallbacks(retry);
+            retryScheduled = false;
+        }
     }
 
     private void preload() {
-        if (!initialized || !foreground || loading || ready != null || privacyOpen ||
-            activity.isDestroyed() || !consent.canRequestAds()) return;
+        if (!canLoad() || retryScheduled) return;
+        load(BuildConfig.INTERSTITIAL_UNIT, false, consentRevision);
+    }
+
+    private boolean canLoad() {
+        return initialized && foreground && !loading && ready == null && !privacyOpen &&
+            !activity.isDestroyed() && consent.canRequestAds();
+    }
+
+    private void load(String unit, boolean fallback, int revision) {
         loading = true;
-        int revision = consentRevision;
-        InterstitialAd.load(activity, BuildConfig.INTERSTITIAL_UNIT, new AdRequest.Builder().build(),
+        InterstitialAd.load(activity, unit, new AdRequest.Builder().build(),
             new InterstitialAdLoadCallback() {
                 @Override public void onAdLoaded(InterstitialAd ad) {
                     loading = false;
                     if (!activity.isDestroyed() && !privacyOpen && consent.canRequestAds() &&
                         revision == consentRevision) {
                         ready = ad;
+                        retries = 0;
+                        Log.i(TAG, fallback ? "Fallback interstitial ready." : "Primary interstitial ready.");
                         loadedAt = SystemClock.elapsedRealtime();
                     }
                 }
-                @Override public void onAdFailedToLoad(LoadAdError error) { loading = false; }
+                @Override public void onAdFailedToLoad(LoadAdError error) {
+                    loading = false;
+                    Log.w(TAG, (fallback ? "Fallback" : "Primary") + " interstitial load failed: " +
+                        error.getDomain() + "/" + error.getCode() + " " + error.getMessage());
+                    if (revision != consentRevision || !canLoad()) return;
+                    String alternate = BuildConfig.INTERSTITIAL_FALLBACK_UNIT;
+                    if (!fallback && !alternate.isEmpty() && !alternate.equals(unit)) {
+                        load(alternate, true, revision);
+                    } else if (retries < RETRY_DELAYS.length) {
+                        retryScheduled = true;
+                        handler.postDelayed(retry, RETRY_DELAYS[retries++]);
+                    }
+                }
             });
     }
 
@@ -117,17 +160,21 @@ final class AdsController {
         completed++;
         long now = SystemClock.elapsedRealtime();
         if (ready != null && now - loadedAt >= 3_600_000L) ready = null;
-        if (ready == null || completed < QUESTS_PER_AD || now < nextAdTime) {
+        if (ready == null || (shownBefore && completed < QUESTS_PER_AD) || now < nextAdTime) {
             preload();
             return;
         }
         InterstitialAd ad = ready;
         ready = null;
+        shownBefore = true;
         completed = 0;
         nextAdTime = now + COOLDOWN;
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
             @Override public void onAdDismissedFullScreenContent() { preload(); }
-            @Override public void onAdFailedToShowFullScreenContent(AdError error) { preload(); }
+            @Override public void onAdFailedToShowFullScreenContent(AdError error) {
+                Log.w(TAG, "Interstitial display failed: " + error.getCode() + " " + error.getMessage());
+                preload();
+            }
         });
         ad.show(activity);
     }
