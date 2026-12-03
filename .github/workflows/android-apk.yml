@@ -33,7 +33,24 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
 
       - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+        shell: bash
+        run: |
+          sdk_dir="$RUNNER_TEMP/android-sdk"
+          archives="$RUNNER_TEMP/android-archives"
+          mkdir -p "$sdk_dir"/{build-tools,platforms} "$archives"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/build-tools_r34-linux.zip -o "$archives/tools.zip"
+          curl --fail --silent --show-error --location --retry 3 \
+            https://dl.google.com/android/repository/platform-34-ext12_r01.zip -o "$archives/platform.zip"
+          unzip -q "$archives/tools.zip" -d "$archives/tools"
+          unzip -q "$archives/platform.zip" -d "$archives/platform"
+          tools_dir="$(find "$archives/tools" -name aapt2 -print -quit)"
+          platform_jar="$(find "$archives/platform" -name android.jar -print -quit)"
+          test -x "$tools_dir"
+          test -f "$platform_jar"
+          mv "$(dirname "$tools_dir")" "$sdk_dir/build-tools/34.0.0"
+          mv "$(dirname "$platform_jar")" "$sdk_dir/platforms/android-34"
+          echo "ANDROID_HOME=$sdk_dir" >> "$GITHUB_ENV"
 
       - name: Build and verify debug APK
         run: bash android/build-apk.sh
