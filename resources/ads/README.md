@@ -38,3 +38,10 @@ The app requests consent information before loading ads and exposes privacy
 options when required. A loaded interstitial is eligible only on **Play
 again** after a victory, after at least three completed quests and with a
 three-minute minimum between displays in the same activity.
+
+## Authorized seller file
+
+Deploy the repository's `app-ads.txt` to the root of the public developer
+website listed for the app in its store listing. Check that
+`https://<developer-domain>/app-ads.txt` returns the file. AdMob uses the
+store listing to discover the website.
