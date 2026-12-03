@@ -60,9 +60,34 @@ public final class MainActivity extends Activity {
     }
 
     private void showAdManager() {
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(24 * getResources().getDisplayMetrics().density);
+        panel.setPadding(pad, 0, pad, 0);
+        final TextView status = new TextView(this);
+        panel.addView(status);
+        refreshAdStatus(status);
+        LinearLayout controls = new LinearLayout(this);
+        for (final AdsController.Playback mode : AdsController.Playback.values()) {
+            Button control = new Button(this);
+            switch (mode) {
+                case PLAY: control.setText("Play"); break;
+                case PAUSE: control.setText("Pause"); break;
+                case STOP: control.setText("Stop"); break;
+            }
+            control.setEnabled(ads.isAvailable());
+            control.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View view) {
+                    ads.setPlayback(mode);
+                    refreshAdStatus(status);
+                }
+            });
+            controls.addView(control, new LinearLayout.LayoutParams(0, -2, 1));
+        }
+        panel.addView(controls);
         AlertDialog.Builder dialog = new AlertDialog.Builder(this)
             .setTitle("Ad Manager")
-            .setMessage(ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount())
+            .setView(panel)
             .setPositiveButton("Close", null);
         if (ads.hasPrivacyOptions()) {
             dialog.setNeutralButton("Ad privacy options", new DialogInterface.OnClickListener() {
@@ -72,6 +97,10 @@ public final class MainActivity extends Activity {
             });
         }
         dialog.show();
+    }
+
+    private void refreshAdStatus(TextView status) {
+        status.setText(ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount());
     }
 
     private View createUpdateBar() {

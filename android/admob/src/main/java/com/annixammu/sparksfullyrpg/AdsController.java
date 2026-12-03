@@ -46,6 +46,8 @@ final class AdsController {
     private int consentRevision;
     private int completed;
     private int displayed;
+    enum Playback { PLAY, PAUSE, STOP }
+    private volatile Playback playback = Playback.PLAY;
     private long nextAdTime;
     private volatile long readyUntil;
     private InterstitialAd ready;
@@ -107,6 +109,26 @@ final class AdsController {
         }));
     }
 
+    boolean isAvailable() { return !BuildConfig.INTERSTITIAL_UNIT.isEmpty(); }
+
+    void setPlayback(Playback mode) {
+        if (!isAvailable() || mode == playback) return;
+        playback = mode;
+        if (mode == Playback.STOP) {
+            consentRevision++;
+            setReadyAd(null);
+        }
+        if (mode == Playback.PLAY) {
+            retries = 0;
+            if (ready != null && !isInterstitialReady()) setReadyAd(null);
+            preload();
+        } else {
+            handler.removeCallbacks(retry);
+            retryScheduled = false;
+        }
+        readinessChanged.run();
+    }
+
     void setForeground(boolean foreground) {
         this.foreground = foreground;
         if (foreground) {
@@ -123,7 +145,7 @@ final class AdsController {
     }
 
     private boolean canLoad() {
-        return initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
+        return playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
             !activity.isDestroyed() && consent.canRequestAds();
     }
 
@@ -138,13 +160,19 @@ final class AdsController {
                         setReadyAd(ad);
                         retries = 0;
                         Log.i(TAG, fallback ? "Fallback interstitial ready." : "Primary interstitial ready.");
+                    } else if (revision != consentRevision) {
+                        preload();
                     }
                 }
                 @Override public void onAdFailedToLoad(LoadAdError error) {
                     loading = false;
                     Log.w(TAG, (fallback ? "Fallback" : "Primary") + " interstitial load failed: " +
                         error.getDomain() + "/" + error.getCode() + " " + error.getMessage());
-                    if (revision != consentRevision || !canLoad()) return;
+                    if (revision != consentRevision) {
+                        preload();
+                        return;
+                    }
+                    if (!canLoad()) return;
                     String alternate = BuildConfig.INTERSTITIAL_FALLBACK_UNIT;
                     if (!fallback && !alternate.isEmpty() && !alternate.equals(unit)) {
                         load(alternate, true, revision);
@@ -165,6 +193,8 @@ final class AdsController {
 
     String status() {
         if (consent == null) return "Live ads are disabled in this build.";
+        if (playback == Playback.PAUSE) return "Ads paused. Tap Play to resume eligible ads.";
+        if (playback == Playback.STOP) return "Ads stopped. Tap Play to request ads again.";
         if (!consent.canRequestAds()) return "Waiting for permission to request ads.";
         if (showing) return "An interstitial is displaying.";
         if (isInterstitialReady()) return "An interstitial is loaded and can show on an eligible replay.";
@@ -175,7 +205,7 @@ final class AdsController {
     }
 
     boolean isInterstitialReady() {
-        return SystemClock.elapsedRealtime() < readyUntil;
+        return playback == Playback.PLAY && SystemClock.elapsedRealtime() < readyUntil;
     }
 
     private void setReadyAd(InterstitialAd ad) {
@@ -185,7 +215,7 @@ final class AdsController {
     }
 
     void completedQuest() {
-        if (consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
+        if (playback != Playback.PLAY || consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
         completed++;
         long now = SystemClock.elapsedRealtime();
         if (ready != null && !isInterstitialReady()) setReadyAd(null);
