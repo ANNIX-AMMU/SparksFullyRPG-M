@@ -16,5 +16,5 @@ final class AdsController {
     boolean hasPrivacyOptions() { return false; }
     void openPrivacyOptions() {}
     void combatEnded() {}
-    void completedQuest() {}
+    void replayRequested() {}
 }

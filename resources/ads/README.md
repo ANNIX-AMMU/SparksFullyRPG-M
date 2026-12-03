@@ -35,9 +35,9 @@ To use a different production interstitial unit, set `-PadmobInterstitialUnit=YO
 AdMob's Privacy & messaging settings.
 
 The app requests consent information before loading ads and exposes privacy
-options when required. A loaded interstitial is eligible only on **Play
-again** after a victory, starting with the first completed quest. Later ads require three more completed
-quests and a three-minute minimum between displays. Failed loads try the fallback
+options when required. A loaded interstitial is eligible on **Play again**
+after a victory or **Try again** after a defeat. A 30-second minimum
+applies between successful displays. Failed loads try the fallback
 unit and retry in the foreground with bounded backoff. Android Logcat reports
 load and display errors under `WompAdMob`.
 
@@ -49,4 +49,4 @@ website listed for the app in its store listing. Check that
 store listing to discover the website.
 
 The first interstitial load is requested when a fight ends, including a loss.
-Loaded ads still display at eligible post-victory replay transitions.
+Loaded ads display at eligible replay transitions after either outcome.

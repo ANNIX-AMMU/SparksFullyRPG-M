@@ -545,19 +545,21 @@ function turn(hit, retaliation, message, grantsWard = false) {
     result += ' Tonic Ward protects against your next enemy hit.';
   }
   if (hp === 0) {
-    show('The ember fades', result + ' The ' + foe.name.toLowerCase() + ' defeats you.', [['Try again', start]]);
+    show('The ember fades', result + ' The ' + foe.name.toLowerCase() + ' defeats you.', [['Try again', replay]]);
     combatEnded();
     return;
   }
   combat(result);
 }
 
+function replay() {
+  start();
+  const bridge = globalThis.WompGameTransitions;
+  if (bridge && bridge.replayRequested) bridge.replayRequested();
+}
+
 function victory(message) {
-  show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', () => {
-    start();
-    const bridge = globalThis.WompGameTransitions;
-    if (bridge) bridge.completedQuest();
-  }]]);
+  show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', replay]]);
 }
 
 start();

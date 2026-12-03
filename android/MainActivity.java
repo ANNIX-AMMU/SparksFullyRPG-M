@@ -227,10 +227,10 @@ public final class MainActivity extends Activity {
         }
 
         @JavascriptInterface
-        public void completedQuest() {
+        public void replayRequested() {
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    if (!isDestroyed()) ads.completedQuest();
+                    if (!isDestroyed()) ads.replayRequested();
                 }
             });
         }

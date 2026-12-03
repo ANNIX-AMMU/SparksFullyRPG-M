@@ -23,8 +23,7 @@ import com.google.android.ump.UserMessagingPlatform;
 final class AdsController {
     private static final String TAG = "WompAdMob";
     private static final long[] RETRY_DELAYS = {5_000L, 15_000L, 30_000L};
-    private static final long COOLDOWN = 180_000L;
-    private static final int QUESTS_PER_AD = 3;
+    private static final long COOLDOWN = 30_000L;
     private final Activity activity;
     private final LinearLayout bar;
     private final Runnable readinessChanged;
@@ -36,7 +35,6 @@ final class AdsController {
     private boolean loading;
     private boolean retryScheduled;
     private int retries;
-    private boolean shownBefore;
     private boolean showing;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = () -> {
@@ -45,7 +43,6 @@ final class AdsController {
     };
     private boolean privacyOpen;
     private int consentRevision;
-    private int completed;
     private int displayed;
     enum Playback { PLAY, PAUSE, STOP }
     private volatile Playback playback = Playback.PLAY;
@@ -221,12 +218,11 @@ final class AdsController {
         readinessChanged.run();
     }
 
-    void completedQuest() {
+    void replayRequested() {
         if (playback != Playback.PLAY || consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
-        completed++;
         long now = SystemClock.elapsedRealtime();
         if (ready != null && !isInterstitialReady()) setReadyAd(null);
-        if (ready == null || (shownBefore && completed < QUESTS_PER_AD) || now < nextAdTime) {
+        if (ready == null || now < nextAdTime) {
             preload();
             return;
         }
@@ -236,8 +232,6 @@ final class AdsController {
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
             @Override public void onAdShowedFullScreenContent() {
                 displayed++;
-                shownBefore = true;
-                completed = 0;
                 nextAdTime = SystemClock.elapsedRealtime() + COOLDOWN;
             }
             @Override public void onAdDismissedFullScreenContent() {
