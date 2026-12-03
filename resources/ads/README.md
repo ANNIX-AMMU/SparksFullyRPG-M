@@ -15,7 +15,7 @@ Messaging Platform. It uses the app ID configured in the Android manifest.
 The browser build and the lightweight Android build continue to use house
 promotions.
 
-Build with JDK 17 or later, Gradle 8.13, Android SDK platform 36, and Android
+This APK requires Android 7.0 or later. Build with JDK 17 or later, Gradle 8.13, Android SDK platform 36, and Android
 Build Tools 35.0.0:
 
 ```sh
