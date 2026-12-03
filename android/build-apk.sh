@@ -5,12 +5,13 @@ cd "$(dirname "$0")/.."
 sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}"
 tools_dir="$sdk_dir/build-tools/34.0.0"
 android_jar="$sdk_dir/platforms/android-34/android.jar"
-apk="$PWD/dist/FullySparksRPG-M_0.2.2_Android.apk"
+apk="$PWD/dist/FullySparksRPG-M_0.2.3_Android.apk"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
 mkdir -p dist "$work_dir"/{assets,classes,dex}
 cp index.html "$work_dir/assets/index.html"
+cp resources/live-patch/ember-road.resources.pack "$work_dir/assets/"
 
 javac -source 8 -target 8 -bootclasspath "$android_jar" \
   -d "$work_dir/classes" android/MainActivity.java android/LivePatchReceiver.java android/InstalledMeshPack.java
@@ -34,3 +35,4 @@ fi
   --ks-key-alias androiddebugkey --out "$apk" "$work_dir/aligned.apk"
 "$tools_dir/apksigner" verify "$apk"
 unzip -p "$apk" assets/index.html | cmp index.html
+unzip -p "$apk" assets/ember-road.resources.pack | cmp resources/live-patch/ember-road.resources.pack

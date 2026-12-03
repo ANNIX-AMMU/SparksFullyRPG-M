@@ -262,11 +262,34 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       ]));
     }
 
+    sceneTexture(name) {
+      if (this.patchTexture) {
+        this.renderer.gl.deleteTexture(this.patchTexture);
+        this.patchTexture = null;
+      }
+      try {
+        const bridge = globalThis.WompInstalledMeshes;
+        const record = bridge && bridge.readTexture && bridge.readTexture(name);
+        if (!record) return this.texture;
+        const {width, height, rgba} = JSON.parse(record);
+        if (![width, height].every(value => Number.isInteger(value) && value >= 1 && value <= 64) ||
+            typeof rgba !== 'string' || rgba.length > 22000) return this.texture;
+        const bytes = Uint8Array.from(atob(rgba), character => character.charCodeAt(0));
+        this.patchTexture = this.renderer.createTexture(width, height, bytes);
+        return this.patchTexture;
+      } catch {
+        return this.texture;
+      }
+    }
+
     render(name) {
+      const customSurface = this.sceneTexture(name);
       const [sky, objects] = scenes[name] || scenes['Lantern Post'];
       const tight = name === 'Cinder hound' || name === 'Kiln warden';
       this.renderer.begin({eye: tight ? [3.7,2.5,4.5] : [4.9,3.55,6.5], target: [0,.65,-.45], sky});
-      for (const object of objects) this.renderer.draw(this.mesh, this.texture, object);
+      objects.forEach((object, index) => {
+        this.renderer.draw(this.mesh, index === 1 ? customSurface : this.texture, object);
+      });
       if (this.patchMesh) {
         const gl = this.renderer.gl;
         gl.deleteBuffer(this.patchMesh.positions);
@@ -277,7 +300,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
         const model = globalThis.WompInstalledMeshes && WompInstalledMeshes.readScene(name);
         if (model) {
           this.patchMesh = this.renderer.loadMesh(model);
-          this.renderer.draw(this.patchMesh, this.texture, box([0, 1, 0], [1, 1, 1], [1, 1, 1]));
+          this.renderer.draw(this.patchMesh, customSurface, box([0, 1, 0], [1, 1, 1], [1, 1, 1]));
         }
       } catch {
         // A missing or invalid optional mesh leaves the built-in scene playable.

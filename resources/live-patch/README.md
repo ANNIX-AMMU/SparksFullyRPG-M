@@ -48,8 +48,7 @@ records and optional bulk data. Each renderable scene record is capped at
 512 KiB and can cross a release-chunk boundary. Vertices contain XYZ position,
 XYZ normal and UV. The game reads only the named scene record, draws it over
 the built-in environment, and releases its GPU buffers when changing scenes.
-Missing or invalid records leave the built-in scene visible. Trailing bulk
-bytes and the separate resource payload are stored but have no renderer.
+Missing or invalid records leave the built-in scene visible. Trailing bulk bytes have no renderer.
 
 ### Ember Road starter meshes
 
@@ -71,3 +70,22 @@ python3 resources/live-patch/mesh_pack.py \
 
 Add your production bulk assets with `--bulk` and pass the resulting mesh pack
 alongside your resource payload to `pack.py` when preparing a 70 GB release.
+
+### Textures and the separate resource payload
+
+`ember-road.resources.pack` contains seven custom textures. Android ships this
+small pack as a fallback and uses the installed release pack when a matching
+scene texture is available. The RPG reads one record by byte range and uploads
+it as RGBA pixels. It applies the texture to a scene surface and to the optional
+patch mesh.
+
+Regenerate the starter pack, or append real bulk resources for a production
+build:
+
+```sh
+python3 resources/live-patch/resource_pack.py --out /path/to/resources.pack
+# Supply --bulk /path/to/extra-assets.bin to append a production resource file.
+```
+
+Pass `resources.pack` to the release packer's `--resources` argument. The
+production size rules for the paired mesh and resource payload still apply.

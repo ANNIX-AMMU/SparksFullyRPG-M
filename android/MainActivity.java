@@ -42,7 +42,7 @@ public final class MainActivity extends Activity {
         layout.addView(patchButton);
         layout.addView(game, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(layout);
-        game.addJavascriptInterface(new InstalledMeshPack(getFilesDir()), "WompInstalledMeshes");
+        game.addJavascriptInterface(new InstalledMeshPack(getFilesDir(), getAssets()), "WompInstalledMeshes");
         game.loadUrl("file:///android_asset/index.html");
     }
     private void fetchPatch() {
