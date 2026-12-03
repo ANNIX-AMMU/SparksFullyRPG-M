@@ -1,0 +1,32 @@
+name: Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, prototype/ember-road]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build and verify debug APK
+        run: bash android/build-apk.sh
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: SparksFullyRPG-M-Android
+          path: dist/SparksFullyRPG-M_0.1.0_Android.apk
+          if-no-files-found: error
