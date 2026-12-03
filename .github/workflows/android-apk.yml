@@ -24,7 +24,7 @@ jobs:
             *) echo 'Unexpected commit SHA length' >&2; exit 1 ;;
           esac
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
@@ -55,7 +55,7 @@ jobs:
       - name: Build and verify debug APK
         run: bash android/build-apk.sh
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-Android
           path: dist/FullySparksRPG-M_0.2.12_Android.apk
@@ -74,7 +74,7 @@ jobs:
             *) echo 'Unexpected commit SHA length' >&2; exit 1 ;;
           esac
 
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           ref: ${{ github.ref }}
           persist-credentials: false
@@ -120,13 +120,13 @@ jobs:
           cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.12_AdMob_Debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.12_AdMob_Debug.apk
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Android
           path: dist/FullySparksRPG-M_0.2.12_AdMob_Debug.apk
           if-no-files-found: error
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Release-unsigned
           path: dist/FullySparksRPG-M_0.2.12_AdMob_Release-unsigned.apk
