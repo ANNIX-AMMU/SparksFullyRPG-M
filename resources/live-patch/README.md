@@ -50,3 +50,24 @@ XYZ normal and UV. The game reads only the named scene record, draws it over
 the built-in environment, and releases its GPU buffers when changing scenes.
 Missing or invalid records leave the built-in scene visible. Trailing bulk
 bytes and the separate resource payload are stored but have no renderer.
+
+### Ember Road starter meshes
+
+The `meshes/` directory contains seven original low-poly scene props. Build a
+small pack from the complete set by running this from the repository root:
+
+```sh
+assets=resources/live-patch/meshes
+python3 resources/live-patch/mesh_pack.py \
+  --scene "Lantern Post=$assets/lantern-post.json" \
+  --scene "Fork in the road=$assets/fork-marker.json" \
+  --scene "Cinder hound=$assets/hound-bridge-totem.json" \
+  --scene "Ruined kiln=$assets/kiln-brazier.json" \
+  --scene "Kiln warden=$assets/warden-pillars.json" \
+  --scene "The ember fades=$assets/fallen-ember.json" \
+  --scene "Beacon restored=$assets/restored-beacon.json" \
+  --out ember-road.mesh.pack
+```
+
+Add your production bulk assets with `--bulk` and pass the resulting mesh pack
+alongside your resource payload to `pack.py` when preparing a 70 GB release.
