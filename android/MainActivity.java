@@ -3,16 +3,21 @@ package com.annixammu.sparksfullyrpg;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
-import android.view.View;
 import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
 import android.webkit.WebView;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 
 public final class MainActivity extends Activity {
     private static final Object PATCH_LOCK = new Object();
     private Thread patchThread;
     private Button patchButton;
+    private ProgressBar patchProgress;
+    private TextView patchStatus;
     private WebView game;
 
     @Override
@@ -22,66 +27,115 @@ public final class MainActivity extends Activity {
         game.setBackgroundColor(0xff151217);
         game.getSettings().setJavaScriptEnabled(true);
         game.getSettings().setAllowFileAccess(false);
-        game.getSettings().setAllowContentAccess(false);
         game.getSettings().setBlockNetworkLoads(true);
+        game.getSettings().setAllowContentAccess(false);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        patchButton = new Button(this);
-        patchButton.setText("Resource updates");
-        patchButton.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) {
-                new AlertDialog.Builder(MainActivity.this)
-            .setTitle("Install a resource patch?")
-            .setMessage("Production patches can download up to 70 GB. If no production patch is available, the app checks for the small Ember Road starter patch. Keep the app open. Verified chunks are reused if the download is interrupted.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Check GitHub", new DialogInterface.OnClickListener() {
-                        @Override public void onClick(DialogInterface dialog, int choice) { fetchPatch(); }
-                    }).show();
-            }
-        });
-        layout.addView(patchButton);
+        layout.addView(createUpdateBar());
         layout.addView(game, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(layout);
         game.addJavascriptInterface(new InstalledMeshPack(getFilesDir(), getAssets()), "WompInstalledMeshes");
         game.loadUrl("file:///android_asset/index.html");
     }
+
+    private View createUpdateBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.VERTICAL);
+        bar.setBackgroundColor(0xff231c23);
+        int pad = Math.round(12 * getResources().getDisplayMetrics().density);
+        bar.setPadding(pad, 0, pad, pad);
+
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("3D Edition Resource Updates");
+        title.setTextColor(0xfffff4df);
+        title.setTextSize(16);
+        row.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
+        patchButton = new Button(this);
+        patchButton.setText("Check GitHub");
+        patchButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Install a 3D resource patch?")
+                    .setMessage("Production patches can download up to 70 GB. Keep the app open. Verified chunks are reused if the download is interrupted.")
+                    .setNegativeButton("Cancel", null)
+                    .setPositiveButton("Check GitHub", new DialogInterface.OnClickListener() {
+                        @Override public void onClick(DialogInterface dialog, int choice) { fetchPatch(); }
+                    }).show();
+            }
+        });
+        row.addView(patchButton);
+        bar.addView(row);
+
+        patchProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        patchProgress.setMax(100);
+        patchProgress.setContentDescription("3D resource download progress");
+        bar.addView(patchProgress, new LinearLayout.LayoutParams(-1, -2));
+        patchStatus = new TextView(this);
+        patchStatus.setText("Ready to check for 3D resources.");
+        patchStatus.setTextColor(0xffe6bd91);
+        bar.addView(patchStatus);
+        return bar;
+    }
+
     private void fetchPatch() {
         patchButton.setEnabled(false);
-        patchButton.setText("Checking GitHub…");
+        patchProgress.setProgress(0);
+        showProgress("Checking GitHub…", 0, 0);
         patchThread = new Thread(new Runnable() {
             @Override public void run() { installPatch(); }
         }, "rpg-resource-update");
         patchThread.start();
     }
 
+    private void showProgress(String status, long bytes, long total) {
+        patchProgress.setIndeterminate(total == 0);
+        if (total > 0) {
+            int percent = (int) (100L * bytes / total);
+            patchProgress.setProgress(percent);
+            patchStatus.setText(status + " · " + percent + "%");
+        } else {
+            patchStatus.setText(status);
+        }
+    }
+
     private void installPatch() {
-            String message;
-            try {
-                synchronized (PATCH_LOCK) {
-                    if (Thread.currentThread().isInterrupted()) return;
-                    message = new LivePatchReceiver(getFilesDir()).install(new LivePatchReceiver.Progress() {
-                        @Override public void report(final String status) {
-                            runOnUiThread(new Runnable() {
-                                @Override public void run() {
-                                    if (!isDestroyed()) patchButton.setText(status);
-                                }
-                            });
-                        }
-                    });
-                }
-            } catch (Exception failure) {
-                message = failure.getMessage() == null ? "Resource update failed." : failure.getMessage();
+        String message;
+        boolean success;
+        try {
+            synchronized (PATCH_LOCK) {
+                if (Thread.currentThread().isInterrupted()) return;
+                message = new LivePatchReceiver(getFilesDir()).install(new LivePatchReceiver.Progress() {
+                    @Override public void report(final String status, final long bytes, final long total) {
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (!isDestroyed()) showProgress(status, bytes, total);
+                            }
+                        });
+                    }
+                });
             }
-            final String result = message;
-            runOnUiThread(new Runnable() {
-                @Override public void run() {
+            success = true;
+        } catch (Exception failure) {
+            message = failure.getMessage() == null ? "Resource update failed." : failure.getMessage();
+            success = false;
+        }
+        final String result = message;
+        final boolean completed = success;
+        runOnUiThread(new Runnable() {
+            @Override public void run() {
                 if (isDestroyed()) return;
-                game.evaluateJavascript("window.refreshEmberMesh && window.refreshEmberMesh()", null);
-                patchButton.setEnabled(true);
-                patchButton.setText("Resource updates");
-                new AlertDialog.Builder(MainActivity.this).setMessage(result).setPositiveButton("OK", null).show();
+                patchProgress.setIndeterminate(false);
+                if (completed) {
+                    patchProgress.setProgress(100);
+                    game.evaluateJavascript("window.refreshEmberMesh && window.refreshEmberMesh()", null);
                 }
-            });
+                patchStatus.setText(result);
+                patchStatus.announceForAccessibility(result);
+                patchButton.setEnabled(true);
+            }
+        });
     }
 
     @Override

@@ -26,7 +26,7 @@ final class LivePatchReceiver {
     private final File root;
     private final AtomicFile active;
 
-    interface Progress { void report(String message); }
+    interface Progress { void report(String message, long bytes, long total); }
 
     LivePatchReceiver(File filesDir) {
         root = new File(filesDir, "live-patch");
@@ -83,7 +83,7 @@ final class LivePatchReceiver {
         long missing = 0;
         List<Part> pending = new ArrayList<>();
         for (Part part : parts) {
-            progress.report("Checking " + part.name);
+            progress.report("Checking " + part.name, 0, 0);
             File file = new File(staging, part.name);
             if (!valid(file, part)) {
                 if (file.exists() && !file.delete()) throw new IOException("Cannot replace damaged chunk.");
@@ -97,11 +97,15 @@ final class LivePatchReceiver {
             throw new IOException("Need " + missing + " bytes of free storage, plus working space.");
         }
         String patchBase = starter ? STARTER : RELEASES + "download/" + tag + "/";
+        long downloaded = total - missing;
         for (int i = 0; i < pending.size(); i++) {
             Part part = pending.get(i);
-            progress.report("Downloading chunk " + (i + 1) + " of " + pending.size());
-            download(patchBase, staging, part);
+            String status = "Downloading chunk " + (i + 1) + " of " + pending.size();
+            progress.report(status, downloaded, total);
+            download(patchBase, staging, part, progress, status, downloaded, total);
+            downloaded += part.bytes;
         }
+        progress.report("Activating verified resources", downloaded, total);
         FileOutputStream pointer = active.startWrite();
         try {
             pointer.write(bytes);
@@ -175,14 +179,15 @@ final class LivePatchReceiver {
         throw new IOException("Too many release redirects.");
     }
 
-    private static void download(String patchBase, File staging, Part part) throws Exception {
+    private static void download(String patchBase, File staging, Part part, Progress progress,
+                                 String status, long previous, long total) throws Exception {
         File temporary = new File(staging, part.name + ".partial");
         File target = new File(staging, part.name);
         HttpsURLConnection connection = open(patchBase + part.name);
         try {
             try (InputStream in = connection.getInputStream();
                  FileOutputStream out = new FileOutputStream(temporary)) {
-                if (!part.hash.equals(readHash(in, out, part.bytes))) {
+                if (!part.hash.equals(readHash(in, out, part.bytes, progress, status, previous, total))) {
                     throw new IOException("Checksum mismatch for " + part.name);
                 }
                 out.getFD().sync();
@@ -197,20 +202,29 @@ final class LivePatchReceiver {
     private static boolean valid(File file, Part part) throws Exception {
         if (!file.isFile() || file.length() != part.bytes) return false;
         try (InputStream in = new FileInputStream(file)) {
-            return part.hash.equals(readHash(in, null, part.bytes));
+            return part.hash.equals(readHash(in, null, part.bytes, null, null, 0, 0));
         }
     }
 
-    private static String readHash(InputStream in, OutputStream out, long length) throws Exception {
+    private static String readHash(InputStream in, OutputStream out, long length, Progress progress,
+                                   String status, long previous, long total) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         byte[] buffer = new byte[256 * 1024];
         long read = 0;
+        long lastUpdate = System.nanoTime();
         for (int n; (n = in.read(buffer)) != -1;) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException("Download cancelled.");
             if (n > length - read) throw new IOException("Chunk exceeded its declared size.");
             digest.update(buffer, 0, n);
             if (out != null) out.write(buffer, 0, n);
             read += n;
+            if (progress != null && read < length) {
+                long now = System.nanoTime();
+                if (now - lastUpdate >= 250_000_000L) {
+                    progress.report(status, previous + read, total);
+                    lastUpdate = now;
+                }
+            }
         }
         if (read != length) throw new IOException("Chunk ended early.");
         return hex(digest.digest());
