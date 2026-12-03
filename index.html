@@ -11,6 +11,8 @@ h1{font:700 clamp(2rem,8vw,4rem)/1 Georgia;margin:0 0 .4em}
 section{background:#231c23;border:1px solid #69534e;border-radius:18px;padding:24px}
 small,#stats{color:#e6bd91}
 h2{margin:.5em 0}
+#scene{display:block;width:100%;height:auto;border-radius:10px;background:#151217}
+#scene[hidden]{display:none}
 #story{min-height:5em}
 #actions{display:flex;gap:10px;flex-wrap:wrap}
 button{min-height:48px;padding:10px 16px;border-radius:8px;border:0;background:#ffcb83;color:#271b19;font:inherit;font-weight:bold;cursor:pointer}
@@ -22,20 +24,286 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 <section aria-labelledby="place">
 <small>The Ember Road</small>
 <h2 id="place"></h2>
+<canvas id="scene" width="480" height="230" role="img" aria-label="Ember Road illustration" hidden></canvas>
 <p id="stats"></p>
 <p id="story" aria-live="polite"></p>
 <div id="actions"></div>
 </section>
 </main>
+<!-- WompGamesEngine src/graphics.js is bundled for offline Android and browser play. -->
+<script>
+(function (root) {
+  'use strict';
+
+  const vertex = `
+    attribute vec3 position;
+    attribute vec3 normal;
+    attribute vec2 uv;
+    uniform mat4 projectionView;
+    uniform vec3 offset;
+    uniform vec3 scale;
+    uniform float yaw;
+    varying vec3 worldNormal;
+    varying vec2 texcoord;
+    vec3 rotate(vec3 point) {
+      float c = cos(yaw), s = sin(yaw);
+      return vec3(c * point.x + s * point.z, point.y, -s * point.x + c * point.z);
+    }
+    void main() {
+      gl_Position = projectionView * vec4(rotate(position * scale) + offset, 1.0);
+      worldNormal = rotate(normal / scale);
+      texcoord = uv;
+    }`;
+  const fragment = `
+    precision mediump float;
+    uniform sampler2D surface;
+    uniform vec3 tint;
+    uniform vec3 light;
+    varying vec3 worldNormal;
+    varying vec2 texcoord;
+    void main() {
+      float diffuse = max(dot(normalize(worldNormal), light), 0.0);
+      gl_FragColor = vec4(texture2D(surface, texcoord).rgb * tint * (0.44 + 0.56 * diffuse), 1.0);
+    }`;
+
+  const normalize = v => {
+    const length = Math.hypot(...v);
+    if (!length) throw new RangeError('A camera or light direction cannot have zero length.');
+    return v.map(x => x / length);
+  };
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
+
+  function cameraMatrix(eye, target, aspect) {
+    const z = normalize(eye.map((value, i) => value - target[i]));
+    const x = normalize(cross([0, 1, 0], z));
+    const y = cross(z, x);
+    const view = [
+      x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
+      -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
+    ];
+    const f = 1 / Math.tan(Math.PI / 7);
+    const near = .1, far = 60;
+    const projection = [f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0];
+    return new Float32Array(view.map((_, i) => {
+      const column = Math.floor(i / 4) * 4;
+      const row = i % 4;
+      return view.slice(column, column + 4).reduce((sum, value, k) => sum + projection[k*4+row]*value, 0);
+    }));
+  }
+
+  function compile(gl, type, source) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    return shader;
+  }
+
+  class Renderer {
+    constructor(canvas) {
+      const gl = canvas.getContext('webgl', {antialias: true, alpha: false});
+      if (!gl) throw new Error('WebGL is unavailable.');
+      this.gl = gl;
+      this.program = gl.createProgram();
+      const shaders = [compile(gl, gl.VERTEX_SHADER, vertex), compile(gl, gl.FRAGMENT_SHADER, fragment)];
+      for (const shader of shaders) gl.attachShader(this.program, shader);
+      gl.linkProgram(this.program);
+      for (const shader of shaders) gl.deleteShader(shader);
+      if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(this.program));
+      this.attributes = ['position', 'normal', 'uv'].map(name => gl.getAttribLocation(this.program, name));
+      this.uniforms = Object.fromEntries(['projectionView','offset','scale','yaw','surface','tint','light']
+        .map(name => [name, gl.getUniformLocation(this.program, name)]));
+      gl.enable(gl.DEPTH_TEST);
+    }
+
+    loadMesh(model) {
+      const {vertices, indices} = typeof model === 'string' ? JSON.parse(model) : model;
+      if (!Array.isArray(vertices) || !vertices.length || vertices.length % 8 ||
+          vertices.some(value => !Number.isFinite(value)) ||
+          !Array.isArray(indices) || !indices.length || indices.length % 3 ||
+          indices.some(i => !Number.isInteger(i) || i < 0 || i > 65535 || i >= vertices.length / 8)) {
+        throw new TypeError('Expected indexed triangles with position, normal and UV per vertex.');
+      }
+      const gl = this.gl;
+      const positions = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, positions);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
+      const elements = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
+      return {positions, elements, count: indices.length};
+    }
+
+    createTexture(width, height, rgba) {
+      if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 ||
+          !(rgba instanceof Uint8Array) || rgba.length !== width * height * 4) {
+        throw new TypeError('Expected RGBA texture data matching the supplied dimensions.');
+      }
+      const gl = this.gl;
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+      for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, gl.NEAREST);
+      for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
+      return texture;
+    }
+
+    begin({eye, target, sky, light = [-.4,.8,.6]}) {
+      const {gl, uniforms: u} = this;
+      gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
+      gl.clearColor(...sky, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      gl.useProgram(this.program);
+      gl.uniformMatrix4fv(u.projectionView, false, cameraMatrix(eye, target, gl.drawingBufferWidth / gl.drawingBufferHeight));
+      gl.uniform3fv(u.light, normalize(light));
+      gl.activeTexture(gl.TEXTURE0);
+      gl.uniform1i(u.surface, 0);
+    }
+
+    draw(mesh, texture, {offset, scale, tint, yaw = 0}) {
+      const {gl, uniforms: u} = this;
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positions);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.elements);
+      this.attributes.forEach((location, index) => {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, index === 2 ? 2 : 3, gl.FLOAT, false, 32, [0,12,24][index]);
+      });
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.uniform3fv(u.offset, offset);
+      gl.uniform3fv(u.scale, scale);
+      gl.uniform3fv(u.tint, tint);
+      gl.uniform1f(u.yaw, yaw);
+      gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
+    }
+  }
+
+  function boxModel() {
+    const vertices = [], indices = [];
+    for (const normal of [[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]]) {
+      const right = cross(Math.abs(normal[1]) ? [0,0,1] : [0,1,0], normal);
+      const up = cross(normal, right);
+      const first = vertices.length / 8;
+      for (const [u,v] of [[0,0],[1,0],[1,1],[0,1]]) {
+        vertices.push(...normal.map((n,i) => n*.5 + (u-.5)*right[i] + (v-.5)*up[i]), ...normal, u, v);
+      }
+      indices.push(first, first+1, first+2, first, first+2, first+3);
+    }
+    return {vertices, indices};
+  }
+
+  root.WompGraphics = {Renderer, boxModel};
+})(globalThis);
+</script>
+<script>
+(function (root) {
+  'use strict';
+  const grass = [.34,.52,.32], leaf = [.29,.55,.35], wood = [.54,.35,.22];
+  const stone = [.55,.51,.55], ember = [1,.57,.18], ash = [.38,.31,.34];
+  const box = (offset, scale, tint, yaw = 0) => ({offset, scale, tint, yaw});
+  const ground = tint => box([0,-.29,0], [17,.5,16], tint);
+  const road = tint => box([0,-.012,0], [2.1,.04,14], tint);
+  const tree = (x,z) => [
+    box([x,.64,z], [.26,1.28,.26], wood),
+    box([x,1.58,z], [.94,1.05,.94], leaf,.35)
+  ];
+  const lantern = (x,y,z) => [
+    box([x,y-.44,z], [.2,.88,.2], wood),
+    box([x,y+.08,z], [.42,.34,.42], ember,.2)
+  ];
+  const grove = [[-2,1],[-3,-1],[3,-1],[-3,-3],[2,-4],[4,-4]].flatMap(([x,z]) => tree(x,z));
+  const trail = [ground(grass), road([.67,.52,.37]), ...grove];
+  const bridge = [ground([.22,.42,.51]), ...grove, ...Array.from({length: 12}, (_,i) =>
+    box([0,.08,i*.48-3], [2.15,.24,.42], wood))];
+  const ruinedKiln = [ground(ash), road([.51,.42,.39]),
+    box([0,.28,-2.15], [4.45,.55,2.2], stone),
+    box([-1.65,1.14,-2.1], [.75,2.3,1.17], stone),
+    box([1.65,1.14,-2.1], [.75,2.3,1.17], stone),
+    box([0,2.18,-2.03], [3.6,.56,1.12], stone),
+    box([0,.61,-1.44], [.65,.36,.65], ember,.35),
+    ...[[-3,-1],[2.7,-1.2],[-2.7,-3],[3.4,-3]].map(([x,z],i) =>
+      box([x,.23,z],[.66,.46,.65],stone,i*.5))
+  ];
+  const hound = [
+    box([.12,.68,.15],[1.25,.52,.55],[.38,.19,.16],-.35),
+    box([.73,.91,.41],[.54,.51,.46],[.42,.2,.16],-.35),
+    box([.89,.96,.65],[.23,.14,.12],ember),
+    ...[[-.36,-.25],[-.18,.37],[.49,.04],[.65,.55]].map(([x,z]) =>
+      box([x,.31,z],[.2,.62,.2],[.37,.18,.15]))
+  ];
+  const warden = [
+    box([0,1.03,.35],[1.06,1.22,.72],stone,.2),
+    box([0,1.82,.4],[.7,.54,.62],ash,.2),
+    box([0,1.84,.72],[.46,.12,.08],ember,.2),
+    ...[-1,1].flatMap(side => [
+      box([side*.68,.87,.36],[.3,.99,.35],stone,.2),
+      box([side*.34,.39,.35],[.3,.78,.34],ash,.2)
+    ])
+  ];
+  const dusk = [.37,.30,.38], forest = [.27,.43,.42], kilnSky = [.33,.24,.29];
+  const scenes = {
+    'Lantern Post': [dusk, [...trail, ...lantern(-1.4,1.2,-.75)]],
+    'Fork in the road': [forest, [...trail, ...lantern(.85,.9,-1.55)]],
+    'Cinder hound': [forest, [...bridge, ...hound]],
+    'Ruined kiln': [kilnSky, ruinedKiln],
+    'Kiln warden': [kilnSky, [...ruinedKiln, ...warden]],
+    'The ember fades': [[.23,.16,.23], ruinedKiln],
+    'Beacon restored': [[.60,.42,.36], [...trail, ...lantern(-1.4,1.75,-.75), ...lantern(1.45,1.2,-2.65)]]
+  };
+
+  class EmberScenes {
+    constructor(canvas) {
+      const {Renderer, boxModel} = root.WompGraphics;
+      this.canvas = canvas;
+      this.renderer = new Renderer(canvas);
+      this.mesh = this.renderer.loadMesh(boxModel());
+      this.texture = this.renderer.createTexture(2, 2, new Uint8Array([
+        255,255,245,255, 192,194,184,255, 219,217,208,255, 240,235,228,255
+      ]));
+    }
+
+    render(name) {
+      const [sky, objects] = scenes[name] || scenes['Lantern Post'];
+      const tight = name === 'Cinder hound' || name === 'Kiln warden';
+      this.renderer.begin({eye: tight ? [3.7,2.5,4.5] : [4.9,3.55,6.5], target: [0,.65,-.45], sky});
+      for (const object of objects) this.renderer.draw(this.mesh, this.texture, object);
+      this.canvas.setAttribute('aria-label', '3D illustration of ' + name);
+    }
+  }
+
+  root.EmberScenes = EmberScenes;
+})(globalThis);
+</script>
 <script>
 const place = document.querySelector('#place');
 const stats = document.querySelector('#stats');
 const story = document.querySelector('#story');
 const actions = document.querySelector('#actions');
+const sceneCanvas = document.querySelector('#scene');
+let illustration;
+function createIllustration() {
+  try {
+    illustration = new EmberScenes(sceneCanvas);
+    illustration.render(place.textContent);
+    sceneCanvas.hidden = false;
+  } catch {
+    illustration = null;
+    sceneCanvas.hidden = true;
+  }
+}
+sceneCanvas.addEventListener('webglcontextlost', event => {
+  event.preventDefault();
+  sceneCanvas.hidden = true;
+  illustration = null;
+});
+sceneCanvas.addEventListener('webglcontextrestored', createIllustration);
 let hp, tonics, foe, remaining;
 
 function show(title, message, choices) {
-  place.textContent = title;
+  if (place.textContent !== title) {
+    place.textContent = title;
+    if (illustration) illustration.render(title);
+  }
   stats.textContent = 'Health ' + hp + '/24 · Tonics ' + tonics;
   story.textContent = message;
   actions.replaceChildren();
@@ -121,6 +389,7 @@ function victory(message) {
 }
 
 start();
+createIllustration();
 </script>
 </body>
 </html>
