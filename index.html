@@ -16,6 +16,7 @@ h2{margin:.5em 0}
 button{min-height:48px;padding:10px 16px;border-radius:8px;border:0;background:#ffcb83;color:#271b19;font:inherit;font-weight:bold;cursor:pointer}
 button:focus-visible{outline:3px solid white;outline-offset:3px}
 </style>
+<body>
 <main>
 <h1>FullySparksRPG-M</h1>
 <section aria-labelledby="place">
@@ -42,8 +43,12 @@ function show(title, message, choices) {
     const button = document.createElement('button');
     button.textContent = label;
     button.onclick = () => {
+      if (!actions.contains(button)) return;
       action();
-      actions.firstElementChild.focus();
+      const sameAction = place.textContent === title
+        ? Array.from(actions.children).find(choice => choice.textContent === label)
+        : null;
+      (sameAction || actions.firstElementChild).focus();
     };
     actions.append(button);
   }
@@ -98,21 +103,24 @@ function combat(message) {
 function turn(hit, retaliation, message) {
   remaining -= hit;
   if (remaining <= 0) {
-    foe.next('You defeat the ' + foe.name.toLowerCase() + '.');
+    foe.next(message + ' You defeat the ' + foe.name.toLowerCase() + '.');
     return;
   }
-  hp = Math.max(0, hp - retaliation);
+  const damageTaken = Math.min(hp, retaliation);
+  hp -= damageTaken;
+  const result = message + ' You take ' + damageTaken + ' damage.';
   if (hp === 0) {
-    show('The ember fades', 'The ' + foe.name.toLowerCase() + ' defeats you.', [['Try again', start]]);
+    show('The ember fades', result + ' The ' + foe.name.toLowerCase() + ' defeats you.', [['Try again', start]]);
     return;
   }
-  combat(message + ' You take ' + retaliation + ' damage.');
+  combat(result);
 }
 
-function victory() {
-  show('Beacon restored', 'You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', start]]);
+function victory(message) {
+  show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', start]]);
 }
 
 start();
 </script>
+</body>
 </html>
