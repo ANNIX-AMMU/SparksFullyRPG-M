@@ -33,6 +33,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 <small>The Ember Road</small>
 <h2 id="place"></h2>
 <canvas id="scene" width="480" height="230" role="img" aria-label="Ember Road illustration" hidden></canvas>
+<label id="quality-label" hidden>Graphics <select id="quality"></select></label>
 <p id="stats"></p>
 <p id="gold-status">Gold 0</p>
 <p id="story" aria-live="polite"></p>
@@ -68,13 +69,15 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
     uniform vec3 scale;
     uniform float yaw;
     varying vec3 worldNormal;
+    varying vec3 worldPosition;
     varying vec2 texcoord;
     vec3 rotate(vec3 point) {
       float c = cos(yaw), s = sin(yaw);
       return vec3(c * point.x + s * point.z, point.y, -s * point.x + c * point.z);
     }
     void main() {
-      gl_Position = projectionView * vec4(rotate(position * scale) + offset, 1.0);
+      worldPosition = rotate(position * scale) + offset;
+      gl_Position = projectionView * vec4(worldPosition, 1.0);
       worldNormal = rotate(normal / scale);
       texcoord = uv;
     }`;
@@ -83,11 +86,32 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
     uniform sampler2D surface;
     uniform vec3 tint;
     uniform vec3 light;
+    uniform vec3 eye;
+    uniform vec3 lightColor;
+    uniform vec3 skyColor;
+    uniform float ambient;
+    uniform vec2 fogRange;
+    uniform float shininess;
+    uniform float vignette;
+    uniform vec2 viewportSize;
     varying vec3 worldNormal;
+    varying vec3 worldPosition;
     varying vec2 texcoord;
     void main() {
-      float diffuse = max(dot(normalize(worldNormal), light), 0.0);
-      gl_FragColor = vec4(texture2D(surface, texcoord).rgb * tint * (0.44 + 0.56 * diffuse), 1.0);
+      vec3 n = normalize(worldNormal);
+      vec3 toEye = eye - worldPosition;
+      float diffuse = max(dot(n, light), 0.0);
+      vec3 reflection = reflect(-light, n);
+      float specular = diffuse > 0.0
+        ? pow(max(dot(normalize(toEye), reflection), 0.0), shininess) * 0.22
+        : 0.0;
+      vec3 base = texture2D(surface, texcoord).rgb * tint;
+      vec3 lit = base * (vec3(ambient) + lightColor * (1.0 - ambient) * diffuse)
+                 + lightColor * specular;
+      float fog = smoothstep(fogRange.x, fogRange.y, length(toEye));
+      vec2 screen = gl_FragCoord.xy / viewportSize * 2.0 - 1.0;
+      float edge = smoothstep(0.35, 1.4, length(screen));
+      gl_FragColor = vec4(mix(lit, skyColor, fog) * (1.0 - vignette * edge), 1.0);
     }`;
 
   const normalize = v => {
@@ -98,7 +122,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
   const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
   const dot = (a, b) => a.reduce((sum, value, i) => sum + value * b[i], 0);
 
-  function cameraMatrix(eye, target, aspect) {
+  function cameraMatrix(eye, target, aspect, fov, near, far) {
     const z = normalize(eye.map((value, i) => value - target[i]));
     const x = normalize(cross([0, 1, 0], z));
     const y = cross(z, x);
@@ -106,8 +130,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0,
       -dot(x, eye), -dot(y, eye), -dot(z, eye), 1
     ];
-    const f = 1 / Math.tan(Math.PI / 7);
-    const near = .1, far = 60;
+    const f = 1 / Math.tan(fov / 2);
     const projection = [f/aspect,0,0,0, 0,f,0,0, 0,0,(far+near)/(near-far),-1, 0,0,2*far*near/(near-far),0];
     return new Float32Array(view.map((_, i) => {
       const column = Math.floor(i / 4) * 4;
@@ -129,6 +152,8 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       const gl = canvas.getContext('webgl', {antialias: true, alpha: false});
       if (!gl) throw new Error('WebGL is unavailable.');
       this.gl = gl;
+      this.meshes = new Set();
+      this.textures = new Set();
       this.program = gl.createProgram();
       const shaders = [compile(gl, gl.VERTEX_SHADER, vertex), compile(gl, gl.FRAGMENT_SHADER, fragment)];
       for (const shader of shaders) gl.attachShader(this.program, shader);
@@ -136,7 +161,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       for (const shader of shaders) gl.deleteShader(shader);
       if (!gl.getProgramParameter(this.program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(this.program));
       this.attributes = ['position', 'normal', 'uv'].map(name => gl.getAttribLocation(this.program, name));
-      this.uniforms = Object.fromEntries(['projectionView','offset','scale','yaw','surface','tint','light']
+      this.uniforms = Object.fromEntries(['projectionView','offset','scale','yaw','surface','tint','light','eye','skyColor','lightColor','ambient','fogRange','shininess','vignette','viewportSize']
         .map(name => [name, gl.getUniformLocation(this.program, name)]));
       gl.enable(gl.DEPTH_TEST);
     }
@@ -150,14 +175,15 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
         throw new TypeError('Expected indexed triangles with position, normal and UV per vertex.');
       }
       const gl = this.gl;
-      this.boundMesh = null;
       const positions = gl.createBuffer();
       gl.bindBuffer(gl.ARRAY_BUFFER, positions);
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vertices), gl.STATIC_DRAW);
       const elements = gl.createBuffer();
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, elements);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(indices), gl.STATIC_DRAW);
-      return {positions, elements, count: indices.length};
+      const mesh = {positions, elements, count: indices.length};
+      this.meshes.add(mesh);
+      return mesh;
     }
 
     createTexture(width, height, rgba) {
@@ -166,48 +192,85 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
         throw new TypeError('Expected RGBA texture data matching the supplied dimensions.');
       }
       const gl = this.gl;
-      this.boundTexture = null;
       const texture = gl.createTexture();
       gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
       for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, gl.NEAREST);
       for (const name of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T]) gl.texParameteri(gl.TEXTURE_2D, name, gl.CLAMP_TO_EDGE);
+      this.textures.add(texture);
       return texture;
     }
 
-    begin({eye, target, sky, light = [-.4,.8,.6]}) {
+    resize(width, height) {
+      const gl = this.gl;
+      const [maxWidth, maxHeight] = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+      const maxBuffer = gl.getParameter(gl.MAX_RENDERBUFFER_SIZE);
+      if (![width, height].every(Number.isInteger) || width < 1 || height < 1 ||
+          width > Math.min(maxWidth, maxBuffer) || height > Math.min(maxHeight, maxBuffer)) {
+        throw new RangeError('Unsupported render resolution.');
+      }
+      gl.canvas.width = width;
+      gl.canvas.height = height;
+    }
+
+    releaseMesh(mesh) {
+      if (!this.meshes.delete(mesh)) return;
+      this.gl.deleteBuffer(mesh.positions);
+      this.gl.deleteBuffer(mesh.elements);
+    }
+
+    releaseTexture(texture) {
+      if (this.textures.delete(texture)) this.gl.deleteTexture(texture);
+    }
+
+    dispose() {
+      for (const mesh of this.meshes) this.releaseMesh(mesh);
+      for (const texture of this.textures) this.releaseTexture(texture);
+      this.gl.deleteProgram(this.program);
+    }
+
+    begin({
+      eye, target, sky, light = [-.4,.8,.6], lightColor = [1,1,1],
+      ambient = .44, fog = [60,120], vignette = 0, fov = 2 * Math.PI / 7, near = .1, far = 60
+    }) {
+      if (!(fov > 0 && fov < Math.PI && near > 0 && far > near && fog[1] > fog[0])) {
+        throw new RangeError('Invalid camera or fog range.');
+      }
       const {gl, uniforms: u} = this;
       gl.viewport(0, 0, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.clearColor(...sky, 1);
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       gl.useProgram(this.program);
-      gl.uniformMatrix4fv(u.projectionView, false, cameraMatrix(eye, target, gl.drawingBufferWidth / gl.drawingBufferHeight));
+      gl.uniformMatrix4fv(u.projectionView, false, cameraMatrix(eye, target, gl.drawingBufferWidth / gl.drawingBufferHeight, fov, near, far));
+      gl.uniform3fv(u.eye, eye);
+      gl.uniform3fv(u.skyColor, sky);
+      gl.uniform3fv(u.lightColor, lightColor);
+      gl.uniform1f(u.ambient, ambient);
+      gl.uniform2fv(u.fogRange, fog);
+      gl.uniform1f(u.vignette, vignette);
+      gl.uniform2f(u.viewportSize, gl.drawingBufferWidth, gl.drawingBufferHeight);
       gl.uniform3fv(u.light, normalize(light));
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(u.surface, 0);
-      this.boundMesh = null;
-      this.boundTexture = null;
     }
 
-    draw(mesh, texture, {offset, scale, tint, yaw = 0}) {
+    draw(mesh, texture, {offset, scale, tint, yaw = 0, shininess = 24}) {
+      if (!this.meshes.has(mesh) || !this.textures.has(texture)) {
+        throw new TypeError('Mesh and texture must belong to this renderer.');
+      }
       const {gl, uniforms: u} = this;
-      if (this.boundMesh !== mesh) {
-        gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positions);
-        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.elements);
-        this.attributes.forEach((location, index) => {
-          gl.enableVertexAttribArray(location);
-          gl.vertexAttribPointer(location, index === 2 ? 2 : 3, gl.FLOAT, false, 32, [0,12,24][index]);
-        });
-        this.boundMesh = mesh;
-      }
-      if (this.boundTexture !== texture) {
-        gl.bindTexture(gl.TEXTURE_2D, texture);
-        this.boundTexture = texture;
-      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.positions);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.elements);
+      this.attributes.forEach((location, index) => {
+        gl.enableVertexAttribArray(location);
+        gl.vertexAttribPointer(location, index === 2 ? 2 : 3, gl.FLOAT, false, 32, [0,12,24][index]);
+      });
+      gl.bindTexture(gl.TEXTURE_2D, texture);
       gl.uniform3fv(u.offset, offset);
       gl.uniform3fv(u.scale, scale);
       gl.uniform3fv(u.tint, tint);
       gl.uniform1f(u.yaw, yaw);
+      gl.uniform1f(u.shininess, Math.max(1, shininess));
       gl.drawElements(gl.TRIANGLES, mesh.count, gl.UNSIGNED_SHORT, 0);
     }
   }
@@ -228,6 +291,269 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 
   root.WompGraphics = {Renderer, boxModel};
 })(globalThis);
+
+(function () {
+
+
+const HD = Object.freeze({width: 1280, height: 720});
+const {Renderer, boxModel} = globalThis.WompGraphics;
+
+class Scene {
+  constructor({
+    eye = [4, 3, 6], target = [0, 0, 0], sky = [.12, .16, .24],
+    light = [-.4, .8, .6], lightColor = [1, 1, 1], ambient = .44,
+    fog = [12, 32], fov = Math.PI / 3, near = .1, far = 60
+  } = {}) {
+    this.view = {eye, target, sky, light, lightColor, ambient, fog, fov, near, far};
+    this.objects = new Set();
+  }
+
+  add(mesh, texture, {
+    offset = [0, 0, 0], scale = [1, 1, 1], tint = [1, 1, 1], yaw = 0, shininess = 24
+  } = {}) {
+    const object = {mesh, texture, offset, scale, tint, yaw, shininess};
+    this.objects.add(object);
+    return object;
+  }
+
+  remove(object) {
+    return this.objects.delete(object);
+  }
+
+  render(renderer) {
+    renderer.begin(this.view);
+    for (const object of this.objects) renderer.draw(object.mesh, object.texture, object);
+  }
+}
+
+function createRenderer(canvas, {width = HD.width, height = HD.height} = {}) {
+  const renderer = new Renderer(canvas);
+  try {
+    renderer.resize(width, height);
+    return renderer;
+  } catch (error) {
+    renderer.dispose();
+    throw error;
+  }
+}
+
+const graphicsPresets = Object.freeze({
+  Low: Object.freeze({scale: .5, ambient: .58, vignette: 0}),
+  Medium: Object.freeze({scale: .75, ambient: .50, vignette: 0}),
+  High: Object.freeze({scale: 1, ambient: .44, vignette: 0}),
+  Ultra: Object.freeze({scale: 1.5, ambient: .39, vignette: 0}),
+  Cinematic: Object.freeze({scale: 2, ambient: .31, vignette: .35})
+});
+
+function applyGraphicsPreset(renderer, scene, name, base = HD) {
+  const preset = Object.hasOwn(graphicsPresets, name) && graphicsPresets[name];
+  if (!preset) throw new RangeError('Unknown graphics preset.');
+  renderer.resize(Math.round(base.width * preset.scale), Math.round(base.height * preset.scale));
+  scene.view.ambient = preset.ambient;
+  scene.view.vignette = preset.vignette;
+}
+
+const humanoidNames = Object.freeze([
+  'Human female', 'Human male', 'Vampire female', 'Vampire male', 'Human female skeleton'
+]);
+
+function sphereModel() {
+  const vertices = [], indices = [];
+  const rings = 24, segments = 32;
+  for (let ring = 0; ring <= rings; ring++) {
+    const polar = Math.PI * ring / rings;
+    for (let segment = 0; segment <= segments; segment++) {
+      const angle = 2 * Math.PI * segment / segments;
+      const normal = [Math.sin(polar) * Math.cos(angle), Math.cos(polar),
+                      Math.sin(polar) * Math.sin(angle)];
+      vertices.push(...normal.map(value => value * .5), ...normal,
+        segment / segments, 1 - ring / rings);
+      if (segment === segments || ring === rings) continue;
+      const a = ring * (segments + 1) + segment;
+      const b = a + segments + 1;
+      if (ring > 0) indices.push(a, a + 1, b);
+      if (ring < rings - 1) indices.push(a + 1, b + 1, b);
+    }
+  }
+  return {vertices, indices};
+}
+
+// Cross sections run from the waist to the collar. Each ring follows the
+// chest depth and shoulder width independently.
+function torsoModel() {
+  const sections = [
+    [-.50,.34,.32],[-.43,.40,.40],[-.22,.37,.41],[0,.42,.47],
+    [.18,.48,.50],[.32,.50,.46],[.39,.47,.41],[.45,.30,.34],[.50,.15,.23]
+  ];
+  const vertices = [], indices = [];
+  const segments = 40;
+  for (const [row, [y, width, depth]] of sections.entries()) {
+    const prev = sections[Math.max(0, row - 1)];
+    const next = sections[Math.min(sections.length - 1, row + 1)];
+    for (let col = 0; col <= segments; col++) {
+      const angle = 2 * Math.PI * col / segments;
+      const c = Math.cos(angle), s = Math.sin(angle);
+      const nx = c / width, nz = s / depth;
+      const ny = -(nx*c*(next[1]-prev[1])+nz*s*(next[2]-prev[2]))/(next[0]-prev[0]);
+      const length = Math.hypot(nx,ny,nz);
+      vertices.push(width*c,y,depth*s,nx/length,ny/length,nz/length,col/segments,y+.5);
+      if (row && col) {
+        const d = row*(segments+1)+col, a = d-segments-2;
+        indices.push(a,d-1,d,a,d,a+1);
+      }
+    }
+  }
+  return {vertices, indices};
+}
+
+function skeletonBones() {
+  const vertices = [], indices = [];
+  const cross = (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+  const unit = v => v.map(value => value / Math.hypot(...v));
+  function bone(start, end, radius, endRadius = radius) {
+    const axis = unit(end.map((value, i) => value - start[i]));
+    const u = unit(cross(axis, Math.abs(axis[1]) > .9 ? [1,0,0] : [0,1,0]));
+    const v = cross(axis, u);
+    const first = vertices.length / 8;
+    const sides = 8;
+    for (const [center, width, height] of [[start,radius,0],[end,endRadius,1]]) {
+      for (let i = 0; i < sides; i++) {
+        const a = 2 * Math.PI * i / sides;
+        const n = u.map((value,j) => value * Math.cos(a) + v[j] * Math.sin(a));
+        vertices.push(...center.map((value,j) => value + n[j] * width), ...n, i/sides, height);
+      }
+    }
+    for (let i = 0; i < sides; i++) {
+      const a = first + i, b = first + (i+1)%sides;
+      indices.push(a,b,a+sides,b,b+sides,a+sides);
+    }
+    for (let i = 1; i < sides - 1; i++) {
+      indices.push(first, first+i+1, first+i, first+sides, first+sides+i, first+sides+i+1);
+    }
+  }
+  for (let i = 0; i < 18; i++) {
+    const y = 1.42 + i*.049;
+    const z = -.14 + .035*Math.cos(i*.34);
+    bone([0,y,z],[0,y+.038,z], i < 6 ? .065 : .052);
+  }
+  bone([0,1.91,.21],[0,2.31,.18],.032,.045);
+  for (const side of [-1,1]) {
+    const x = value => side*value;
+    bone([x(.05),2.29,.15],[x(.34),2.31,-.08],.033);
+    bone([x(.34),2.30,-.16],[x(.16),1.99,-.22],.055,.037);
+    bone([x(.37),2.27,0],[x(.50),1.83,0],.048,.043);
+    bone([x(.48),1.83,.037],[x(.53),1.43,.08],.027,.028);
+    bone([x(.52),1.83,-.035],[x(.58),1.43,.015],.029,.021);
+    for (let i=0;i<4;i++) {
+      const d=(i-1.5)*.027;
+      bone([x(.55)+d,1.43,.046],[x(.58)+d,1.27,.065],.012,.009);
+    }
+    bone([x(.53),1.42,.063],[x(.49),1.33,.095],.013,.009);
+    bone([x(.20),1.44,-.01],[x(.40),1.32,-.03],.084,.072);
+    bone([x(.40),1.32,-.03],[x(.23),1.17,.025],.072,.062);
+    bone([x(.23),1.17,.025],[x(.03),1.26,.12],.053,.039);
+    bone([x(.27),1.28,0],[x(.19),.73,.015],.065,.055);
+    bone([x(.18),.73,.015],[x(.19),.17,.007],.049,.039);
+    bone([x(.235),.69,-.035],[x(.24),.18,-.02],.023,.019);
+    bone([x(.19),.17,.007],[x(.19),.085,.17],.042,.044);
+    for (let toe=0;toe<5;toe++) {
+      const spread=(toe-2)*.026;
+      bone([x(.19)+spread,.085,.16],[x(.19)+spread,.071,.29-toe*.012],.014,.010);
+    }
+
+    for (let rib=0;rib<12;rib++) {
+      const y = 2.25 - rib*.048;
+      const width = .12 + .175*Math.sin(Math.PI*(rib+1)/14);
+      const reach = rib >= 10 ? Math.PI*.64 : Math.PI*.94;
+      const point = angle => [x(width*Math.sin(angle)), y-.07*Math.sin(angle/2), -.15+.19*(1-Math.cos(angle))];
+      for (let step=0;step<10;step++) {
+        bone(point(reach*step/10),point(reach*(step+1)/10),rib<10 ? .013 : .01);
+      }
+    }
+  }
+  return {vertices, indices};
+}
+
+function createHumanoidKit(renderer) {
+  const round = renderer.loadMesh(sphereModel());
+  const torso = renderer.loadMesh(torsoModel());
+  let bones;
+  const texture = renderer.createTexture(1, 1, new Uint8Array([255, 255, 255, 255]));
+
+  function add(scene, name, origin = [0, 0, 0]) {
+    if (!humanoidNames.includes(name)) throw new RangeError('Unknown humanoid model.');
+    const vampire = name.startsWith('Vampire');
+    const female = name.endsWith('female');
+    const skin = vampire ? [.78, .78, .88] : female ? [.78, .53, .40] : [.68, .44, .31];
+    const hair = vampire ? [.12, .07, .14] : female ? [.33, .16, .09] : [.20, .13, .09];
+    const cloth = vampire ? [.28, .08, .20] : female ? [.23, .55, .43] : [.26, .45, .66];
+    const trousers = vampire ? [.13, .11, .19] : [.23, .25, .34];
+    const boot = [.15, .12, .16];
+    const pieces = [];
+    const part = (offset, scale, tint, mesh = round, yaw = 0) => {
+      pieces.push(scene.add(mesh, texture, {
+        offset: offset.map((value, i) => value + origin[i]), scale, tint, yaw
+      }));
+    };
+    if (name === 'Human female skeleton') {
+      const ivory = [.89,.83,.69], socket = [.16,.13,.11];
+      if (!bones) bones = renderer.loadMesh(skeletonBones());
+      part([0,0,0], [1,1,1], ivory, bones);
+      part([0,2.65,-.02],[.43,.48,.40],ivory);
+      part([0,2.47,.09],[.29,.22,.26],ivory);
+      part([0,2.39,.086],[.26,.087,.23],ivory);
+      part([0,2.44,.211],[.18,.032,.021],socket);
+      part([0,2.49,.232],[.058,.082,.030],socket);
+      for (const side of [-1,1]) {
+        part([side*.095,2.592,.192],[.110,.084,.046],socket);
+        part([side*.115,2.516,.172],[.125,.044,.082],ivory);
+        part([side*.21,1.42,-.07],[.35,.26,.31],ivory);
+        part([side*.19,.73,.058],[.108,.12,.091],ivory);
+      }
+      return () => pieces.forEach(piece => scene.remove(piece));
+    }
+    const shoulders = female ? .75 : .91;
+    const hips = female ? .69 : .64;
+
+    part([0, 1.48, 0], [hips, .42, .44], trousers);
+    part([0, 1.86, 0], [shoulders, .83, .49], cloth, torso);
+    part([0, 1.52, .01], [hips * .94, .10, .47], [.37,.25,.18]);
+    part([0, 2.29, 0], [.23, .32, .25], skin);
+    part([0, 2.60, 0], [.51, .65, .47], skin);
+    part([0, 2.46, .09], [.37, .28, .34], skin);
+    part([0, 2.85, -.045], [.53, .25, .49], hair);
+    part([0, female ? 2.56 : 2.70, -.18],
+      [.52, female ? .72 : .38, .22], hair);
+    part([0, 2.56, .24], [.09, .12, .11], skin);
+    part([0, 2.43, .236], [.17, .038, .035], vampire ? [.44,.1,.18] : [.49,.24,.21]);
+
+    for (const side of [-1, 1]) {
+      const leg = side * hips * .28;
+      const arm = side * shoulders * .59;
+      part([leg, 1.05, 0], [.31, .75, .34], trousers);
+      part([leg, .53, 0], [.25, .62, .28], trousers);
+      part([leg, .15, .09], [.27, .29, .51], boot);
+      part([arm, 1.92, 0], [.28, .51, .32], cloth);
+      part([arm * 1.14, 1.55, .01], [.20, .42, .21], skin);
+      part([arm * 1.16, 1.28, .03], [.18, .23, .20], skin);
+      part([side * .236, 2.60, -.01], [.11, .18, .13], skin);
+      part([side * .10, 2.62, .212], [.117, .052, .052], [.95,.92,.87]);
+      part([side * .095, 2.62, .237], [.044, .044, .026],
+        vampire ? [.69,.055,.10] : [.14,.13,.17]);
+      if (vampire) {
+        part([side * .055, 2.409, .26], [.025,.067,.024], [1,.97,.88]);
+        part([side * .24, 2.12, -.19], [.16,.50,.13], [.57,.095,.19], round, side*.3);
+      }
+    }
+    if (vampire) part([0, 1.32, -.28], [shoulders, 1.5,.09], [.38,.06,.145]);
+    return () => pieces.forEach(piece => scene.remove(piece));
+  }
+
+  return {add};
+}
+
+globalThis.WompActors = {Scene, createHumanoidKit, graphicsPresets, applyGraphicsPreset};
+})();
 </script>
 <script>
 (function (root) {
@@ -258,29 +584,13 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
     ...[[-3,-1],[2.7,-1.2],[-2.7,-3],[3.4,-3]].map(([x,z],i) =>
       box([x,.23,z],[.66,.46,.65],stone,i*.5))
   ];
-  const hound = [
-    box([.12,.68,.15],[1.25,.52,.55],[.38,.19,.16],-.35),
-    box([.73,.91,.41],[.54,.51,.46],[.42,.2,.16],-.35),
-    box([.89,.96,.65],[.23,.14,.12],ember),
-    ...[[-.36,-.25],[-.18,.37],[.49,.04],[.65,.55]].map(([x,z]) =>
-      box([x,.31,z],[.2,.62,.2],[.37,.18,.15]))
-  ];
-  const warden = [
-    box([0,1.03,.35],[1.06,1.22,.72],stone,.2),
-    box([0,1.82,.4],[.7,.54,.62],ash,.2),
-    box([0,1.84,.72],[.46,.12,.08],ember,.2),
-    ...[-1,1].flatMap(side => [
-      box([side*.68,.87,.36],[.3,.99,.35],stone,.2),
-      box([side*.34,.39,.35],[.3,.78,.34],ash,.2)
-    ])
-  ];
   const dusk = [.37,.30,.38], forest = [.27,.43,.42], kilnSky = [.33,.24,.29];
   const scenes = {
     'Lantern Post': [dusk, [...trail, ...lantern(-1.4,1.2,-.75)]],
     'Fork in the road': [forest, [...trail, ...lantern(.85,.9,-1.55)]],
-    'Cinder hound': [forest, [...bridge, ...hound]],
+    'Cinder hound': [forest, bridge],
     'Ruined kiln': [kilnSky, ruinedKiln],
-    'Kiln warden': [kilnSky, [...ruinedKiln, ...warden]],
+    'Kiln warden': [kilnSky, ruinedKiln],
     'The ember fades': [[.23,.16,.23], ruinedKiln],
     'Beacon restored': [[.60,.42,.36], [...trail, ...lantern(-1.4,1.75,-.75), ...lantern(1.45,1.2,-2.65)]]
   };
@@ -290,6 +600,9 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       const {Renderer, boxModel} = root.WompGraphics;
       this.canvas = canvas;
       this.renderer = new Renderer(canvas);
+      this.actors = new WompActors.Scene();
+      this.kit = WompActors.createHumanoidKit(this.renderer);
+      this.kit.add(this.actors, 'Human female', [-.83,.17,.75]);
       this.mesh = this.renderer.loadMesh(boxModel());
       this.texture = this.renderer.createTexture(2, 2, new Uint8Array([
         255,255,245,255, 192,194,184,255, 219,217,208,255, 240,235,228,255
@@ -298,7 +611,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 
     sceneTexture(name) {
       if (this.patchTexture) {
-        this.renderer.gl.deleteTexture(this.patchTexture);
+        this.renderer.releaseTexture(this.patchTexture);
         this.patchTexture = null;
       }
       try {
@@ -320,14 +633,18 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
       const customSurface = this.sceneTexture(name);
       const [sky, objects] = scenes[name] || scenes['Lantern Post'];
       const tight = name === 'Cinder hound' || name === 'Kiln warden';
-      this.renderer.begin({eye: tight ? [3.7,2.5,4.5] : [4.9,3.55,6.5], target: [0,.65,-.45], sky});
+      if (this.removeOpponent) this.removeOpponent();
+      this.removeOpponent = name === 'Kiln warden'
+        ? this.kit.add(this.actors, 'Vampire male', [1.12,0,-.44]) : null;
+      Object.assign(this.actors.view, {
+        eye: tight ? [2.1,2.1,5.4] : [3.6,3.0,6.2], target: [0,1.32,0], sky
+      });
+      this.actors.render(this.renderer);
       objects.forEach((object, index) => {
         this.renderer.draw(this.mesh, index === 1 ? customSurface : this.texture, object);
       });
       if (this.patchMesh) {
-        const gl = this.renderer.gl;
-        gl.deleteBuffer(this.patchMesh.positions);
-        gl.deleteBuffer(this.patchMesh.elements);
+        this.renderer.releaseMesh(this.patchMesh);
         this.patchMesh = null;
       }
       try {
@@ -353,19 +670,37 @@ const story = document.querySelector('#story');
 const actions = document.querySelector('#actions');
 const sceneCanvas = document.querySelector('#scene');
 let illustration;
+const quality = document.querySelector('#quality');
+const qualityLabel = document.querySelector('#quality-label');
+for (const preset of Object.keys(WompActors.graphicsPresets)) quality.add(new Option(preset));
+quality.value = 'High';
+try {
+  const saved = localStorage.getItem('emberGraphics');
+  if (Object.hasOwn(WompActors.graphicsPresets, saved)) quality.value = saved;
+} catch {}
+function applyQuality() {
+  WompActors.applyGraphicsPreset(illustration.renderer, illustration.actors, quality.value, {width:640,height:360});
+}
+quality.onchange = () => {
+  if (!illustration) return;
+  applyQuality();
+  illustration.render(place.textContent);
+  try { localStorage.setItem('emberGraphics', quality.value); } catch {}
+};
 function createIllustration() {
   try {
     illustration = new EmberScenes(sceneCanvas);
+    applyQuality();
     illustration.render(place.textContent);
-    sceneCanvas.hidden = false;
+    qualityLabel.hidden = sceneCanvas.hidden = false;
   } catch {
     illustration = null;
-    sceneCanvas.hidden = true;
+    qualityLabel.hidden = sceneCanvas.hidden = true;
   }
 }
 sceneCanvas.addEventListener('webglcontextlost', event => {
   event.preventDefault();
-  sceneCanvas.hidden = true;
+  qualityLabel.hidden = sceneCanvas.hidden = true;
   illustration = null;
 });
 sceneCanvas.addEventListener('webglcontextrestored', createIllustration);
