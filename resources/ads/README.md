@@ -50,3 +50,9 @@ store listing to discover the website.
 
 The first interstitial load is requested when a fight ends, including a loss.
 Loaded ads display at eligible replay transitions after either outcome.
+
+The Ad Manager uses SDK impression and paid-event callbacks to report actual
+session activity for both units. It ignores non-USD paid events, caps each USD
+display and the combined total at $99,999.90, and caps successful displays at
+99,999 per activity session. Enable impression-level ad revenue in AdMob to
+receive paid-event values.

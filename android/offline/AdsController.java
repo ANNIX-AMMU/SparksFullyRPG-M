@@ -11,6 +11,7 @@ final class AdsController {
     void start() {}
     void setForeground(boolean foreground) {}
     boolean isInterstitialReady() { return false; }
+    String reportingSummary() { return ""; }
     int displayCount() { return 0; }
     String status() { return "Live ads are disabled in this build."; }
     boolean hasPrivacyOptions() { return false; }

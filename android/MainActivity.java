@@ -100,7 +100,9 @@ public final class MainActivity extends Activity {
     }
 
     private void refreshAdStatus(TextView status) {
-        status.setText(ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount());
+        String summary = ads.reportingSummary();
+        status.setText(ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount() +
+            (summary.isEmpty() ? "" : "\n\n" + summary));
     }
 
     private View createUpdateBar() {

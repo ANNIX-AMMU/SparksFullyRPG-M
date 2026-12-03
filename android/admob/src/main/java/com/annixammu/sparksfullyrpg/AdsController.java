@@ -44,6 +44,8 @@ final class AdsController {
     private boolean privacyOpen;
     private int consentRevision;
     private int displayed;
+    private final AdSessionReport report = new AdSessionReport();
+    private boolean readyIsFallback;
     enum Playback { PLAY, PAUSE, STOP }
     private volatile Playback playback = Playback.PLAY;
     private long nextAdTime;
@@ -149,7 +151,7 @@ final class AdsController {
     }
 
     private boolean canLoad() {
-        return finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
+        return displayed < AdSessionReport.DISPLAY_LIMIT && finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
             !activity.isDestroyed() && consent.canRequestAds();
     }
 
@@ -161,6 +163,9 @@ final class AdsController {
                     loading = false;
                     if (!activity.isDestroyed() && !privacyOpen && consent.canRequestAds() &&
                         revision == consentRevision) {
+                        readyIsFallback = fallback;
+                        ad.setOnPaidEventListener(value -> activity.runOnUiThread(() ->
+                            report.paid(fallback, value.getCurrencyCode(), value.getValueMicros())));
                         setReadyAd(ad);
                         retries = 0;
                         Log.i(TAG, fallback ? "Fallback interstitial ready." : "Primary interstitial ready.");
@@ -189,6 +194,7 @@ final class AdsController {
     }
 
     int displayCount() { return displayed; }
+    String reportingSummary() { return report.summary(); }
 
     boolean hasPrivacyOptions() {
         return consent != null && consent.getPrivacyOptionsRequirementStatus()
@@ -197,6 +203,7 @@ final class AdsController {
 
     String status() {
         if (consent == null) return "Live ads are disabled in this build.";
+        if (displayed >= AdSessionReport.DISPLAY_LIMIT) return "Session ad display limit reached.";
         if (playback == Playback.PAUSE) return "Ads paused. Tap Play to resume eligible ads.";
         if (playback == Playback.STOP) return "Ads stopped. Tap Play to request ads again.";
         if (!consent.canRequestAds()) return "Waiting for permission to request ads.";
@@ -219,7 +226,7 @@ final class AdsController {
     }
 
     void replayRequested() {
-        if (playback != Playback.PLAY || consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
+        if (displayed >= AdSessionReport.DISPLAY_LIMIT || playback != Playback.PLAY || consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
         long now = SystemClock.elapsedRealtime();
         if (ready != null && !isInterstitialReady()) setReadyAd(null);
         if (ready == null || now < nextAdTime) {
@@ -227,9 +234,12 @@ final class AdsController {
             return;
         }
         InterstitialAd ad = ready;
+        boolean fallback = readyIsFallback;
         setReadyAd(null);
         showing = true;
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
+            @Override public void onAdImpression() { report.impression(fallback); }
+
             @Override public void onAdShowedFullScreenContent() {
                 displayed++;
                 nextAdTime = SystemClock.elapsedRealtime() + COOLDOWN;
