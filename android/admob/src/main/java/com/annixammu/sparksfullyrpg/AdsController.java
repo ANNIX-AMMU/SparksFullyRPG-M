@@ -35,6 +35,7 @@ final class AdsController {
     private boolean retryScheduled;
     private int retries;
     private boolean shownBefore;
+    private boolean showing;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retry = () -> {
         retryScheduled = false;
@@ -121,7 +122,7 @@ final class AdsController {
     }
 
     private boolean canLoad() {
-        return initialized && foreground && !loading && ready == null && !privacyOpen &&
+        return initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
             !activity.isDestroyed() && consent.canRequestAds();
     }
 
@@ -156,7 +157,7 @@ final class AdsController {
     }
 
     void completedQuest() {
-        if (consent == null || !foreground || privacyOpen || !consent.canRequestAds()) return;
+        if (consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
         completed++;
         long now = SystemClock.elapsedRealtime();
         if (ready != null && now - loadedAt >= 3_600_000L) ready = null;
@@ -166,12 +167,19 @@ final class AdsController {
         }
         InterstitialAd ad = ready;
         ready = null;
-        shownBefore = true;
-        completed = 0;
-        nextAdTime = now + COOLDOWN;
+        showing = true;
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-            @Override public void onAdDismissedFullScreenContent() { preload(); }
+            @Override public void onAdShowedFullScreenContent() {
+                shownBefore = true;
+                completed = 0;
+                nextAdTime = SystemClock.elapsedRealtime() + COOLDOWN;
+            }
+            @Override public void onAdDismissedFullScreenContent() {
+                showing = false;
+                preload();
+            }
             @Override public void onAdFailedToShowFullScreenContent(AdError error) {
+                showing = false;
                 Log.w(TAG, "Interstitial display failed: " + error.getCode() + " " + error.getMessage());
                 preload();
             }
