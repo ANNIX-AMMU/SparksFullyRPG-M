@@ -15,7 +15,8 @@ final class LivePatchReceiver {
     private static final String RELEASES =
         "https://github.com/ANNIX-AMMU/SparksFullyRPG-M/releases/";
     private static final String MANIFEST = "rpg-patch-manifest.json";
-    private static final long TOTAL = 70_000_000_000L;
+    private static final long PATCH_MAX = 70_000_000_000L;
+    private static final long MESH_MIN = 20_000_000_000L;
     private static final long PART_SIZE = 1_000_000_000L;
     private static final int MANIFEST_LIMIT = 64 * 1024;
     private final File root;
@@ -34,16 +35,17 @@ final class LivePatchReceiver {
         JSONObject manifest = new JSONObject(new String(bytes, "UTF-8"));
         String tag = manifest.getString("tag");
         long seq = manifest.getLong("sequence");
+        long total = manifest.getLong("total_bytes");
         if (!tag.matches("rpg-data-[A-Za-z0-9][A-Za-z0-9._-]{0,70}") ||
             manifest.getInt("schema") != 1 || seq < 1 || seq > 9_007_199_254_740_991L ||
-            manifest.getLong("total_bytes") != TOTAL) throw new IOException("Unsupported patch manifest.");
+            total <= MESH_MIN || total > PATCH_MAX) throw new IOException("Unsupported patch manifest.");
 
         JSONObject files = manifest.getJSONObject("files");
         JSONObject mesh = files.getJSONObject("mesh");
         JSONObject resources = files.getJSONObject("resources");
         long meshSize = mesh.getLong("bytes");
         long resourceSize = resources.getLong("bytes");
-        if (meshSize < 20_000_000_000L || meshSize >= TOTAL || resourceSize != TOTAL - meshSize) {
+        if (meshSize < MESH_MIN || meshSize >= total || resourceSize != total - meshSize) {
             throw new IOException("Patch payload sizes do not match.");
         }
         List<Part> parts = new ArrayList<>();

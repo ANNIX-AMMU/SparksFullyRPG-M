@@ -1,8 +1,8 @@
 # RPG live resource patches
 
 Use this packer for data-only resources. A patch contains one mesh payload
-of at least 20 GB and one other resource payload. The two inputs must total
-exactly 70 GB (decimal). The packer writes chunks of up to 1 GB and records
+of at least 20 GB and one nonempty resource payload. Together they can use
+up to 70 GB (decimal). The manifest records their actual combined size. The packer writes chunks of up to 1 GB and records
 their SHA-256 hashes.
 
 ```sh
@@ -31,7 +31,7 @@ streams and verifies each chunk, and reuses verified chunks after interruption.
 The active manifest changes only after all expected chunks verify. Release
 authenticity relies on HTTPS and the RPG repository's release publishing access.
 The previous patch remains on disk, so a second patch can require about 140 GB
-in total. Android's Clear storage action removes installed and staged patches.
+in total at the maximum patch size. Android's Clear storage action removes installed and staged patches.
 
 ## Render meshes in installed patches
 
@@ -69,7 +69,7 @@ python3 resources/live-patch/mesh_pack.py \
 ```
 
 Add your production bulk assets with `--bulk` and pass the resulting mesh pack
-alongside your resource payload to `pack.py` when preparing a 70 GB release.
+alongside your resource payload to `pack.py` when preparing a release up to 70 GB.
 
 ### Textures and the separate resource payload
 

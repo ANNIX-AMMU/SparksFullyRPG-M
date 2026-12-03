@@ -7,7 +7,7 @@ from pathlib import Path
 import re
 
 MESH_MIN = 20_000_000_000
-PATCH_TOTAL = 70_000_000_000
+PATCH_MAX = 70_000_000_000
 PART_SIZE = 1_000_000_000
 MANIFEST = "rpg-patch-manifest.json"
 
@@ -19,11 +19,12 @@ def pack(mesh, resources, destination, tag, sequence):
         raise ValueError("Sequence must be a positive, increasing integer.")
     inputs = {"mesh": mesh, "resources": resources}
     sizes = {name: path.stat().st_size for name, path in inputs.items()}
-    if sizes["mesh"] < MESH_MIN or not sizes["resources"] or sum(sizes.values()) != PATCH_TOTAL:
-        raise ValueError("Mesh must be at least 20 GB and combined input must be exactly 70 GB.")
+    total = sum(sizes.values())
+    if sizes["mesh"] < MESH_MIN or not sizes["resources"] or total > PATCH_MAX:
+        raise ValueError("Mesh must be at least 20 GB, resources must be nonempty, and combined input must be at most 70 GB.")
     destination.mkdir(parents=True, exist_ok=False)
     manifest = {"schema": 1, "tag": tag, "sequence": sequence,
-                "total_bytes": PATCH_TOTAL, "files": {}}
+                "total_bytes": total, "files": {}}
     for name, path in inputs.items():
         parts = []
         count = 0
