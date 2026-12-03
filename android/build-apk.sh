@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 sdk_dir="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Set ANDROID_HOME or ANDROID_SDK_ROOT}}"
 tools_dir="$sdk_dir/build-tools/34.0.0"
 android_jar="$sdk_dir/platforms/android-34/android.jar"
-apk="$PWD/dist/SparksFullyRPG-M_0.1.0_Android.apk"
+apk="$PWD/dist/FullySparksRPG-M_0.1.0_Android.apk"
 work_dir="$(mktemp -d)"
 trap 'rm -rf "$work_dir"' EXIT
 
