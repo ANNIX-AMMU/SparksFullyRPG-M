@@ -120,6 +120,37 @@ jobs:
           cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.21_AdMob_Debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.21_AdMob_Debug.apk
 
+      - name: Sign production AdMob APK
+        env:
+          APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
+          APK_KEY_ALIAS: ${{ secrets.APK_KEY_ALIAS }}
+          APK_KEY_PASSWORD: ${{ secrets.APK_KEY_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$APK_KEYSTORE_BASE64" ]]; then
+            echo "::notice::Production signing skipped: configure APK signing secrets."
+            exit 0
+          fi
+          umask 077
+          ks="$(mktemp)"
+          trap 'rm -f "$ks"' EXIT
+          printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          input="$(find dist -name '*AdMob_Release-unsigned.apk' -print -quit)"
+          test -n "$input"
+          output="${input%-unsigned.apk}-signed.apk"
+          "$tools/zipalign" -f 4 "$input" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$APK_KEY_ALIAS" --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD --out "$output" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" verify --verbose "$output"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: FullySparksRPG-M-AdMob-Release-signed
+          path: dist/*AdMob_Release-signed.apk
+          if-no-files-found: ignore
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Android
