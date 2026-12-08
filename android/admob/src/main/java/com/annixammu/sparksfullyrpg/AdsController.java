@@ -85,6 +85,16 @@ final class AdsController {
     private boolean privacyOpen;
     private int consentRevision;
     private int displayed;
+    private int tier=1, transitions;
+    private boolean rotation;
+    private String difficulty="Medium";
+    void configureProgress(int level, String difficulty, String mode) {
+        tier=level<=15?1:level<=30?2:3;
+        this.difficulty="Hard".equals(difficulty)?"Hard":"Easy".equals(difficulty)?"Easy":"Medium";
+        rotation="Rotation".equals(mode);
+    }
+    private int transitionInterval() { return Math.max(2, 6-tier-("Hard".equals(difficulty)?1:0)+("Easy".equals(difficulty)?1:0)); }
+    private int rewardMultiplier() { return "Hard".equals(difficulty)?4:"Easy".equals(difficulty)?2:3; }
     private final AdSessionReport report = new AdSessionReport();
     private boolean readyIsFallback;
     enum Playback { PLAY, PAUSE, STOP }
@@ -188,7 +198,7 @@ final class AdsController {
             long now = SystemClock.elapsedRealtime();
             boolean returning = backgroundAt != 0 && now - backgroundAt >= 60_000L;
             backgroundAt = 0;
-            if (returning && canUseExtras() && now >= nextAdTime && openAd != null &&
+            if (returning && !rotation && canUseExtras() && now >= nextAdTime && openAd != null &&
                 now - openLoadedAt < 14_400_000L) {
                 AppOpenAd ad = openAd;
                 openAd = null;
@@ -247,8 +257,8 @@ final class AdsController {
             return;
         }
         new AlertDialog.Builder(activity)
-            .setTitle("Double gold for 3 minutes")
-            .setMessage("Complete a rewarded ad to earn 2× gold from quest victories for 3 minutes.")
+            .setTitle(rewardMultiplier()+"× gold for 3 minutes")
+            .setMessage("Complete a rewarded ad to earn "+rewardMultiplier()+"× gold from quest victories for 3 minutes.")
             .setNegativeButton("Skip", null)
             .setPositiveButton("Watch ad", (dialog, which) -> showBoost(reward))
             .show();
@@ -379,6 +389,7 @@ final class AdsController {
     }
 
     void replayRequested() {
+        if (rotation && ++transitions % transitionInterval() != 0) return;
         if (displayed >= AdSessionReport.DISPLAY_LIMIT || playback != Playback.PLAY || consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
         long now = SystemClock.elapsedRealtime();
         if (ready != null && !isInterstitialReady()) setReadyAd(null);

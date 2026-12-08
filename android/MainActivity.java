@@ -90,7 +90,7 @@ public final class MainActivity extends Activity {
         panel.addView(controls);
         if (ads.isAvailable()) {
             Button boost = new Button(this);
-            boost.setText("Watch ad for 2× gold");
+            boost.setText("Watch ad for gold boost");
             boost.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
                     if (adManagerDialog != null) adManagerDialog.dismiss();
@@ -248,6 +248,10 @@ public final class MainActivity extends Activity {
     }
 
     public final class GameTransitions {
+        @JavascriptInterface
+        public void configureProgress(int level, String difficulty, String mode) {
+            runOnUiThread(() -> { if (!isDestroyed()) ads.configureProgress(level, difficulty, mode); });
+        }
         @JavascriptInterface
         public boolean isInterstitialReady() {
             return ads.isInterstitialReady();

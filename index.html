@@ -38,7 +38,7 @@ button:focus-visible{outline:3px solid white;outline-offset:3px}
 <div aria-label="Movement controls"><button data-step="left" aria-label="Walk left">←</button> <button data-step="up" aria-label="Walk forward">↑</button> <button data-step="down" aria-label="Walk backward">↓</button> <button data-step="right" aria-label="Walk right">→</button></div></div>
 <label id="quality-label" hidden>Graphics <select id="quality"></select></label>
 <p id="stats"></p>
-<p id="gold-status">Gold 0</p>
+<p id="progress-status"></p><label>Difficulty <select id="difficulty"><option>Easy</option><option selected>Medium</option><option>Hard</option></select></label><label> Ad mode <select id="ad-mode"><option>Classic</option><option>Rotation</option></select></label><p id="gold-status">Gold 0</p>
 <p id="story" aria-live="polite"></p>
 <div id="actions"></div>
 <div id="auto-controls" hidden>
@@ -903,6 +903,18 @@ function show(title, message, choices, combatScreen = false) {
   }
 }
 
+let level = 1, difficulty = 'Medium', adMode = 'Classic', completed = false;
+try { const p = JSON.parse(localStorage.getItem('emberProgress') || '{}'); level = Math.max(1, Math.min(50, Number(p.level)||1)); if (['Easy','Medium','Hard'].includes(p.difficulty)) difficulty=p.difficulty; if (p.adMode==='Rotation') adMode=p.adMode; completed=p.completed===true && level===50; } catch {}
+const difficultySelect=document.querySelector('#difficulty'), modeSelect=document.querySelector('#ad-mode');
+difficultySelect.value=difficulty; modeSelect.value=adMode;
+function saveProgress() {
+  try { localStorage.setItem('emberProgress',JSON.stringify({level,difficulty,adMode,completed,gold})); } catch {}
+  document.querySelector('#progress-status').textContent='Level '+level+'/50 · Tier '+(level<=15?1:level<=30?2:3)+(completed?' · Campaign complete':'');
+  const bridge=globalThis.WompGameTransitions;
+  if(bridge && bridge.configureProgress) bridge.configureProgress(level,difficulty,adMode);
+}
+difficultySelect.onchange=()=>{difficulty=difficultySelect.value;saveProgress();start();};
+modeSelect.onchange=()=>{adMode=modeSelect.value;saveProgress();};
 let emberCharge = 0;
 let hasSignet = false;
 
@@ -938,13 +950,17 @@ function kiln(message) {
 }
 
 function encounter(name, health, damage, next) {
-  foe = {name, damage, next};
-  remaining = health;
+  const scale=1+(level-1)*0.025;
+  const boss=name==='Kiln warden' && level%5===0;
+  const healthFactor={Easy:1,Medium:1.5,Hard:2}[difficulty];
+  const damageFactor={Easy:.75,Medium:1.25,Hard:1.75}[difficulty];
+  foe = {name, damage:Math.max(1,Math.round(damage*damageFactor*(1+(level-1)*.008))), next};
+  remaining = Math.round(health*scale*healthFactor*(boss?1.2:1));
   combat(name + ' blocks your path.');
 }
 
 function strike() {
-  const damage = (focus ? 9 : 6) + (hasSignet ? 2 : 0);
+  const damage = (focus ? 9 : 6) + (hasSignet ? 2 : 0) + Math.floor((level-1)/3);
   const prefix = focus ? 'Ember Focus boosts your strike to ' : 'Your strike deals ';
   focus = false;
   turn(damage, foe.damage, prefix + damage + ' damage.');
@@ -1014,27 +1030,33 @@ function replay() {
 }
 
 let gold = 0;
-let boostedUntil = 0;
+try { gold=Math.max(0,Number(JSON.parse(localStorage.getItem('emberProgress')||'{}').gold)||0); } catch {}
+let boostedUntil = 0, boostMultiplier=2;
 const goldStatus = document.querySelector('#gold-status');
 function updateGoldStatus() {
   const seconds = Math.max(0, Math.ceil((boostedUntil - Date.now()) / 1000));
-  goldStatus.textContent = 'Gold ' + gold + (seconds ? ' · 2× gold ' +
+  goldStatus.textContent = 'Gold ' + gold + (seconds ? ' · '+boostMultiplier+'× gold ' +
     Math.floor(seconds / 60) + ':' + String(seconds % 60).padStart(2, '0') : '');
 }
 window.startGoldBoost = () => {
+  boostMultiplier={Easy:2,Medium:3,Hard:4}[difficulty];
   boostedUntil = Date.now() + 180000;
   updateGoldStatus();
 };
 setInterval(updateGoldStatus, 1000);
 
 function victory(message) {
-  const reward = Date.now() < boostedUntil ? 20 : 10;
+  const reward = Math.round(10*({Easy:1,Medium:1.5,Hard:2.5}[difficulty])*(Date.now()<boostedUntil?boostMultiplier:1));
   gold += reward;
+  if(level===50) completed=true;
+  saveProgress();
   updateGoldStatus();
   message += ' You earn ' + reward + ' gold.';
-  show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [['Play again', replay]]);
+  show('Beacon restored', message + ' You return the ember to Lantern Post. Lights answer from across the valley.', [[level<50?'Next level':'Replay level 50', () => { if(level<50) level++; saveProgress(); replay(); }]]);
 }
 
+saveProgress();
+updateGoldStatus();
 start();
 createIllustration();
 </script>
