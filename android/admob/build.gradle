@@ -33,12 +33,13 @@ android {
         applicationId 'com.annixammu.sparksfullyrpg'
         minSdk 24
         targetSdk 34
-        versionCode 22
-        versionName '0.2.19'
+        versionCode 23
+        versionName '0.2.20'
     }
     buildFeatures { buildConfig true }
     buildTypes {
         debug {
+            buildConfigField 'String', 'BANNER_UNIT', '"ca-app-pub-3940256099942544/9214589741"'
             buildConfigField 'String', 'OPEN_UNIT', '""'
             buildConfigField 'String', 'REWARD_UNIT', '""'
 
@@ -46,6 +47,7 @@ android {
             buildConfigField 'String', 'INTERSTITIAL_FALLBACK_UNIT', '""'
         }
         release {
+            buildConfigField 'String', 'BANNER_UNIT', '"ca-app-pub-7684498248183084/7043912614"'
             buildConfigField 'String', 'OPEN_UNIT', '"ca-app-pub-7684498248183084/4080137696"'
             buildConfigField 'String', 'REWARD_UNIT', '"ca-app-pub-7684498248183084/8020004826"'
 

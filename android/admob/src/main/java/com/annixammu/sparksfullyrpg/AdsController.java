@@ -35,6 +35,36 @@ final class AdsController {
     private ConsentInformation consent;
     private Button privacyOptions;
     private boolean foreground;
+    private com.google.android.gms.ads.AdView banner;
+    private int bannerWidth;
+    private boolean bannerFailed;
+    private boolean initializing;
+    private final View.OnLayoutChangeListener bannerLayout = (v,l,t,r,b,ol,ot,or,ob) -> { if (r-l != or-ol) { clearBanner(); bannerFailed = false; updateBanner(); } };
+
+    private void clearBanner() {
+        if (banner != null) { bar.removeView(banner); banner.destroy(); banner = null; }
+    }
+    private void updateBanner() {
+        if (!initialized || !foreground || privacyOpen || showing || playback != Playback.PLAY || activity.isDestroyed() || consent == null || !consent.canRequestAds()) { clearBanner(); return; }
+        int width = (int)((bar.getWidth()-bar.getPaddingLeft()-bar.getPaddingRight()) / bar.getResources().getDisplayMetrics().density);
+        if (width <= 0 || bannerFailed || (banner != null && bannerWidth == width)) return;
+        clearBanner();
+        bannerWidth = width;
+        com.google.android.gms.ads.AdView view = new com.google.android.gms.ads.AdView(activity);
+        banner = view;
+        view.setAdUnitId(BuildConfig.BANNER_UNIT);
+        view.setAdSize(com.google.android.gms.ads.AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, width));
+        view.setAdListener(new com.google.android.gms.ads.AdListener() {
+            @Override public void onAdLoaded() { if (banner == view) view.setVisibility(View.VISIBLE); }
+            @Override public void onAdFailedToLoad(LoadAdError error) { if (banner == view) { bannerFailed = true; clearBanner(); } }
+        });
+        view.setVisibility(View.GONE);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2,-2);
+        params.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+        bar.addView(view, params);
+        view.loadAd(new AdRequest.Builder().build());
+    }
+    void destroy() { handler.removeCallbacksAndMessages(null); bar.removeOnLayoutChangeListener(bannerLayout); clearBanner(); }
     private boolean initialized;
     private boolean finishedFight;
     private boolean loading;
@@ -70,7 +100,7 @@ final class AdsController {
     }
 
     void start() {
-        if (BuildConfig.INTERSTITIAL_UNIT.isEmpty()) return;
+        bar.addOnLayoutChangeListener(bannerLayout);
         consent = UserMessagingPlatform.getConsentInformation(activity);
         privacyOptions = new Button(activity);
         privacyOptions.setText("Ad privacy options");
@@ -94,6 +124,7 @@ final class AdsController {
     void openPrivacyOptions() {
         if (!hasPrivacyOptions() || privacyOpen) return;
         privacyOpen = true;
+        clearBanner();
         openAd = null;
         rewardAd = null;
         setReadyAd(null);
@@ -109,6 +140,7 @@ final class AdsController {
         updatePrivacyButton();
         if (error != null) Log.w(TAG, "Ad consent update: " + error);
         if (!consent.canRequestAds()) {
+            clearBanner();
             Log.i(TAG, "Ad requests unavailable under current consent state.");
             return;
         }
@@ -116,17 +148,22 @@ final class AdsController {
             preload();
             return;
         }
-        MobileAds.initialize(activity, status -> activity.runOnUiThread(() -> {
+        if (initializing) return;
+        initializing = true;
+        new Thread(() -> MobileAds.initialize(activity, status -> activity.runOnUiThread(() -> {
+            if (activity.isDestroyed()) return;
             initialized = true;
+            initializing = false;
             preload();
-        }));
+        }))).start();
     }
 
-    boolean isAvailable() { return !BuildConfig.INTERSTITIAL_UNIT.isEmpty(); }
+    boolean isAvailable() { return !BuildConfig.BANNER_UNIT.isEmpty(); }
 
     void setPlayback(Playback mode) {
         if (!isAvailable() || mode == playback) return;
         playback = mode;
+        if (mode != Playback.PLAY) clearBanner(); else bannerFailed = false;
         if (mode == Playback.STOP) {
             consentRevision++;
             openAd = null;
@@ -146,6 +183,7 @@ final class AdsController {
 
     void setForeground(boolean foreground) {
         this.foreground = foreground;
+        if (!foreground) { if (banner != null) banner.pause(); } else { if (banner != null) banner.resume(); }
         if (foreground) {
             long now = SystemClock.elapsedRealtime();
             boolean returning = backgroundAt != 0 && now - backgroundAt >= 60_000L;
@@ -155,6 +193,7 @@ final class AdsController {
                 AppOpenAd ad = openAd;
                 openAd = null;
                 showing = true;
+        clearBanner();
                 ad.setFullScreenContentCallback(extraCallbacks());
                 ad.show(activity);
             }
@@ -241,6 +280,7 @@ final class AdsController {
         RewardedInterstitialAd ad = rewardAd;
         rewardAd = null;
         showing = true;
+        clearBanner();
         ad.setFullScreenContentCallback(extraCallbacks());
         ad.show(activity, item -> reward.run());
     }
@@ -257,13 +297,14 @@ final class AdsController {
     }
 
     private void preload() {
+        updateBanner();
         loadExtras();
         if (!canLoad() || retryScheduled) return;
         load(BuildConfig.INTERSTITIAL_UNIT, false, consentRevision);
     }
 
     private boolean canLoad() {
-        return displayed < AdSessionReport.DISPLAY_LIMIT && finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
+        return !BuildConfig.INTERSTITIAL_UNIT.isEmpty() && displayed < AdSessionReport.DISPLAY_LIMIT && finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
             !activity.isDestroyed() && consent.canRequestAds();
     }
 
@@ -349,6 +390,7 @@ final class AdsController {
         boolean fallback = readyIsFallback;
         setReadyAd(null);
         showing = true;
+        clearBanner();
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
             @Override public void onAdImpression() { report.impression(fallback); }
 

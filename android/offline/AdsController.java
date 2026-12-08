@@ -4,6 +4,7 @@ import android.app.Activity;
 import android.widget.LinearLayout;
 
 final class AdsController {
+    void destroy() {}
     AdsController(Activity activity, LinearLayout bar, Runnable readinessChanged) {}
     enum Playback { PLAY, PAUSE, STOP }
     boolean isAvailable() { return false; }

@@ -292,6 +292,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (ads != null) ads.destroy();
         if (adManagerDialog != null) adManagerDialog.dismiss();
         if (patchThread != null) patchThread.interrupt();
         if (game != null) {
