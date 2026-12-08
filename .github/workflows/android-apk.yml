@@ -129,27 +129,31 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$APK_KEYSTORE_BASE64" ]]; then
-            echo "::notice::Production signing skipped: configure APK signing secrets."
-            exit 0
-          fi
           umask 077
-          ks="$(mktemp)"
-          trap 'rm -f "$ks"' EXIT
-          printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > "$ks"
+          ks="$(mktemp -d)"
+          trap 'rm -rf "$ks"' EXIT
+          if [[ -z "$APK_KEYSTORE_BASE64" ]]; then
+            export APK_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
+            export APK_KEY_PASSWORD="$APK_KEYSTORE_PASSWORD"
+            export APK_KEY_ALIAS="fresh-install"
+            keytool -genkeypair -keystore "$ks/signing.p12" -storetype PKCS12 -storepass:env APK_KEYSTORE_PASSWORD -keypass:env APK_KEY_PASSWORD -alias "$APK_KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=FullySparksRPG-M Fresh Install"
+            echo "::warning::Ephemeral signing key: fresh installation only; future updates require a persistent signing key."
+          else
+            printf '%s' "$APK_KEYSTORE_BASE64" | base64 --decode > "$ks/signing.p12"
+          fi
           tools="$ANDROID_HOME/build-tools/35.0.0"
           input="$(find dist -name '*AdMob_Release-unsigned.apk' -print -quit)"
           test -n "$input"
           output="${input%-unsigned.apk}-signed.apk"
-          "$tools/zipalign" -f 4 "$input" "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$APK_KEY_ALIAS" --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD --out "$output" "$RUNNER_TEMP/aligned.apk"
+          "$tools/zipalign" -P 16 -f 4 "$input" "$RUNNER_TEMP/aligned.apk"
+          "$tools/apksigner" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks "$ks/signing.p12" --ks-key-alias "$APK_KEY_ALIAS" --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD --out "$output" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" verify --verbose "$output"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Release-signed
           path: dist/*AdMob_Release-signed.apk
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
