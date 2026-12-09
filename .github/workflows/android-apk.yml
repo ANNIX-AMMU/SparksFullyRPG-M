@@ -58,7 +58,7 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-Android
-          path: dist/FullySparksRPG-M_0.2.21_Android.apk
+          path: dist/FullySparksRPG-M_0.2.22_Android.apk
           if-no-files-found: error
 
   admob-apk:
@@ -116,9 +116,9 @@ jobs:
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
           "$RUNNER_TEMP/gradle-8.13/bin/gradle" -p android/admob --no-daemon assembleDebug assembleRelease
           mkdir -p dist
-          cp android/admob/build/outputs/apk/release/*-unsigned.apk dist/FullySparksRPG-M_0.2.21_AdMob_Release-unsigned.apk
-          cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.21_AdMob_Debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.21_AdMob_Debug.apk
+          cp android/admob/build/outputs/apk/release/*-unsigned.apk dist/FullySparksRPG-M_0.2.22_AdMob_Release-unsigned.apk
+          cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.22_AdMob_Debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.22_AdMob_Debug.apk
 
       - name: Sign production AdMob APK
         env:
@@ -147,7 +147,8 @@ jobs:
           output="${input%-unsigned.apk}-signed.apk"
           "$tools/zipalign" -P 16 -f 4 "$input" "$RUNNER_TEMP/aligned.apk"
           "$tools/apksigner" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks "$ks/signing.p12" --ks-key-alias "$APK_KEY_ALIAS" --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD --out "$output" "$RUNNER_TEMP/aligned.apk"
-          "$tools/apksigner" verify --verbose "$output"
+          "$tools/zipalign" -c -P 16 4 "$output"
+          "$tools/apksigner" verify --verbose --print-certs "$output"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
@@ -158,11 +159,11 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Android
-          path: dist/FullySparksRPG-M_0.2.21_AdMob_Debug.apk
+          path: dist/FullySparksRPG-M_0.2.22_AdMob_Debug.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Release-unsigned
-          path: dist/FullySparksRPG-M_0.2.21_AdMob_Release-unsigned.apk
+          path: dist/FullySparksRPG-M_0.2.22_AdMob_Release-unsigned.apk
           if-no-files-found: error

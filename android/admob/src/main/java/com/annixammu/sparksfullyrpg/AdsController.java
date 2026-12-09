@@ -39,13 +39,14 @@ final class AdsController {
     private int bannerWidth;
     private boolean bannerFailed;
     private boolean initializing;
+    private boolean destroyed;
     private final View.OnLayoutChangeListener bannerLayout = (v,l,t,r,b,ol,ot,or,ob) -> { if (r-l != or-ol) { clearBanner(); bannerFailed = false; updateBanner(); } };
 
     private void clearBanner() {
         if (banner != null) { bar.removeView(banner); banner.destroy(); banner = null; }
     }
     private void updateBanner() {
-        if (!initialized || !foreground || privacyOpen || showing || playback != Playback.PLAY || activity.isDestroyed() || consent == null || !consent.canRequestAds()) { clearBanner(); return; }
+        if (destroyed || !initialized || !foreground || privacyOpen || showing || playback != Playback.PLAY || activity.isDestroyed() || consent == null || !consent.canRequestAds()) { clearBanner(); return; }
         int width = (int)((bar.getWidth()-bar.getPaddingLeft()-bar.getPaddingRight()) / bar.getResources().getDisplayMetrics().density);
         if (width <= 0 || bannerFailed || (banner != null && bannerWidth == width)) return;
         clearBanner();
@@ -64,7 +65,7 @@ final class AdsController {
         bar.addView(view, params);
         view.loadAd(new AdRequest.Builder().build());
     }
-    void destroy() { handler.removeCallbacksAndMessages(null); bar.removeOnLayoutChangeListener(bannerLayout); clearBanner(); }
+    void destroy() { destroyed = true; foreground = false; consentRevision++; handler.removeCallbacksAndMessages(null); bar.removeOnLayoutChangeListener(bannerLayout); clearBanner(); }
     private boolean initialized;
     private boolean finishedFight;
     private boolean loading;
@@ -225,7 +226,7 @@ final class AdsController {
     }
 
     private boolean canUseExtras() {
-        return initialized && foreground && !activity.isDestroyed() && !showing && !privacyOpen &&
+        return !destroyed && initialized && foreground && !activity.isDestroyed() && !showing && !privacyOpen &&
             playback == Playback.PLAY && consent.canRequestAds() && displayed < AdSessionReport.DISPLAY_LIMIT;
     }
 
@@ -314,7 +315,7 @@ final class AdsController {
     }
 
     private boolean canLoad() {
-        return !BuildConfig.INTERSTITIAL_UNIT.isEmpty() && displayed < AdSessionReport.DISPLAY_LIMIT && finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
+        return !destroyed && !BuildConfig.INTERSTITIAL_UNIT.isEmpty() && displayed < AdSessionReport.DISPLAY_LIMIT && finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
             !activity.isDestroyed() && consent.canRequestAds();
     }
 

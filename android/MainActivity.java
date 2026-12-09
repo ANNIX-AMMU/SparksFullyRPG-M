@@ -250,7 +250,11 @@ public final class MainActivity extends Activity {
     public final class GameTransitions {
         @JavascriptInterface
         public void configureProgress(int level, String difficulty, String mode) {
-            runOnUiThread(() -> { if (!isDestroyed()) ads.configureProgress(level, difficulty, mode); });
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    if (!isDestroyed()) ads.configureProgress(level, difficulty, mode);
+                }
+            });
         }
         @JavascriptInterface
         public boolean isInterstitialReady() {
