@@ -44,4 +44,17 @@ On an x64 Windows machine with the .NET 10 SDK, run
 and a Windows user session. It launches the packaged executable twice with an
 isolated profile and checks startup, a game action, fullscreen and save
 restoration. The EXE and ZIP appear in `windows/bin/dist` and are uploaded by
-the Windows PC workflow. Windows executables are unsigned.
+the Windows PC workflow alongside SHA-256 checksums and build metadata.
+
+## Verify a CI build
+
+Use `Get-FileHash <file> -Algorithm SHA256` and compare with
+`SHA256SUMS.txt`. For branch and manually dispatched builds, verify
+the GitHub provenance using the GitHub CLI:
+
+```powershell
+gh attestation verify <file> -R ANNIX-AMMU/SparksFullyRPG-M
+```
+
+GitHub provenance identifies the build workflow and source commit. The
+EXE has Windows product and version metadata and is Authenticode unsigned.

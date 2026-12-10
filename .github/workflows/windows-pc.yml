@@ -12,6 +12,10 @@ permissions:
 
 jobs:
   windows-x64:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     runs-on: windows-2025
     timeout-minutes: 20
     steps:
@@ -32,7 +36,7 @@ jobs:
         run: |
           if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Unexpected checkout revision' }
 
-      - uses: actions/setup-dotnet@v5
+      - uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
         with:
           dotnet-version: '10.0.x'
 
@@ -40,10 +44,22 @@ jobs:
         shell: pwsh
         run: ./windows/build.ps1 -SmokeTest
 
+      - name: Attest Windows artifacts
+        if: github.event_name != 'pull_request'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4
+        with:
+          subject-path: |
+            windows/bin/dist/*.exe
+            windows/bin/dist/*.zip
+            windows/bin/dist/SHA256SUMS.txt
+            windows/bin/dist/build-metadata.json
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-Windows-x64
           path: |
             windows/bin/dist/*.exe
             windows/bin/dist/*.zip
+            windows/bin/dist/SHA256SUMS.txt
+            windows/bin/dist/build-metadata.json
           if-no-files-found: error
