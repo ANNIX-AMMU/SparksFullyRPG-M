@@ -1,0 +1,49 @@
+name: Windows PC
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [prototype/ember-road]
+  pull_request:
+    branches: [main, prototype/ember-road]
+
+permissions:
+  contents: read
+
+jobs:
+  windows-x64:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - name: Select Git object format
+        shell: pwsh
+        run: |
+          switch ($env:GITHUB_SHA.Length) {
+            40 { 'GIT_DEFAULT_HASH=sha1' >> $env:GITHUB_ENV }
+            64 { 'GIT_DEFAULT_HASH=sha256' >> $env:GITHUB_ENV }
+            default { throw 'Unexpected commit SHA length' }
+          }
+
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Verify checked-out revision
+        run: |
+          if ((git rev-parse HEAD) -ne $env:GITHUB_SHA) { throw 'Unexpected checkout revision' }
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Build, smoke test and package Windows x64
+        shell: pwsh
+        run: ./windows/build.ps1 -SmokeTest
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: FullySparksRPG-M-Windows-x64
+          path: |
+            windows/bin/dist/*.exe
+            windows/bin/dist/*.zip
+          if-no-files-found: error
