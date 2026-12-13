@@ -33,12 +33,15 @@ android {
         applicationId 'com.annixammu.sparksfullyrpg'
         minSdk 24
         targetSdk 34
-        versionCode 25
-        versionName '0.2.22'
+        versionCode 26
+        versionName '0.2.24'
     }
     buildFeatures { buildConfig true }
     buildTypes {
         debug {
+            if (providers.gradleProperty('reviewBuild').orNull == '1') {
+                applicationIdSuffix '.preview'
+            }
             buildConfigField 'String', 'BANNER_UNIT', '"ca-app-pub-3940256099942544/9214589741"'
             buildConfigField 'String', 'OPEN_UNIT', '""'
             buildConfigField 'String', 'REWARD_UNIT', '""'

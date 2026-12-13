@@ -3,7 +3,7 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, prototype/ember-road]
+    branches: [main, prototype/ember-road, android/privacy-choices-and-app-details]
   pull_request:
     branches: [main]
 
@@ -52,13 +52,18 @@ jobs:
           mv "$(dirname "$platform_jar")" "$sdk_dir/platforms/android-34"
           echo "ANDROID_HOME=$sdk_dir" >> "$GITHUB_ENV"
 
+      - name: Test local ad event consent
+        run: |
+          javac -d "$RUNNER_TEMP/ad-event-tests" android/AdEventTags.java android/tests/AdEventTagsTest.java
+          java -cp "$RUNNER_TEMP/ad-event-tests" com.annixammu.sparksfullyrpg.AdEventTagsTest
+
       - name: Build and verify debug APK
         run: bash android/build-apk.sh
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-Android
-          path: dist/FullySparksRPG-M_0.2.22_Android.apk
+          path: dist/FullySparksRPG-M_0.2.24_Android.apk
           if-no-files-found: error
 
   admob-apk:
@@ -102,8 +107,9 @@ jobs:
           mv "$(dirname "$platform_jar")" "$sdk_dir/platforms/android-36"
           echo "ANDROID_HOME=$sdk_dir" >> "$GITHUB_ENV"
 
-      - name: Build AdMob debug and release APKs
+      - name: Build AdMob test or release APKs
         env:
+          IS_REVIEW_BUILD: ${{ github.event_name == 'pull_request' || (github.ref_name != 'main' && github.ref_name != 'prototype/ember-road') }}
           ANDROID_CI_MAVEN_MIRROR: "1"
         shell: bash
         run: |
@@ -114,13 +120,19 @@ jobs:
           printf '%s  %s\n' "$checksum" "$archive" | sha256sum -c -
           unzip -q "$archive" -d "$RUNNER_TEMP"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          "$RUNNER_TEMP/gradle-8.13/bin/gradle" -p android/admob --no-daemon assembleDebug assembleRelease
           mkdir -p dist
-          cp android/admob/build/outputs/apk/release/*-unsigned.apk dist/FullySparksRPG-M_0.2.22_AdMob_Release-unsigned.apk
-          cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.22_AdMob_Debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.22_AdMob_Debug.apk
+          gradle="$RUNNER_TEMP/gradle-8.13/bin/gradle"
+          if [[ "$IS_REVIEW_BUILD" == true ]]; then
+            "$gradle" -p android/admob --no-daemon -PreviewBuild=1 assembleDebug
+          else
+            "$gradle" -p android/admob --no-daemon assembleDebug assembleRelease
+            cp android/admob/build/outputs/apk/release/*-unsigned.apk dist/FullySparksRPG-M_0.2.24_AdMob_Release-unsigned.apk
+          fi
+          cp android/admob/build/outputs/apk/debug/*.apk dist/FullySparksRPG-M_0.2.24_AdMob_Debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.24_AdMob_Debug.apk
 
       - name: Sign production AdMob APK
+        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road') }}
         env:
           APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
           APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
@@ -151,6 +163,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$output"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road') }}
         with:
           name: FullySparksRPG-M-AdMob-Release-signed
           path: dist/*AdMob_Release-signed.apk
@@ -159,11 +172,12 @@ jobs:
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: FullySparksRPG-M-AdMob-Android
-          path: dist/FullySparksRPG-M_0.2.22_AdMob_Debug.apk
+          path: dist/FullySparksRPG-M_0.2.24_AdMob_Debug.apk
           if-no-files-found: error
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road') }}
         with:
           name: FullySparksRPG-M-AdMob-Release-unsigned
-          path: dist/FullySparksRPG-M_0.2.22_AdMob_Release-unsigned.apk
+          path: dist/FullySparksRPG-M_0.2.24_AdMob_Release-unsigned.apk
           if-no-files-found: error

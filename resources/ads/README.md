@@ -28,7 +28,7 @@ Build Tools 35.0.0:
 gradle -p android/admob assembleDebug
 ```
 
-Debug APKs use a Google test banner; other ad placements are disabled. Release builds use the
+Debug APKs use a Google test banner; other ad placements are disabled. The privacy review branch builds a side-by-side AdMob preview (`com.annixammu.sparksfullyrpg.preview`) without production signing. Release builds use the
 primary production interstitial unit ending in `/1545086653`, with
 `/4597132115` as the fallback when the primary request fails:
 
