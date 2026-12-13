@@ -3,7 +3,7 @@ name: Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main, prototype/ember-road, android/privacy-choices-and-app-details]
+    branches: [main, prototype/ember-road, android/privacy-choices-and-app-details, android/admob-release-0.2.24]
   pull_request:
     branches: [main]
 
@@ -109,7 +109,7 @@ jobs:
 
       - name: Build AdMob test or release APKs
         env:
-          IS_REVIEW_BUILD: ${{ github.event_name == 'pull_request' || (github.ref_name != 'main' && github.ref_name != 'prototype/ember-road') }}
+          IS_REVIEW_BUILD: ${{ github.event_name == 'pull_request' || (github.ref_name != 'main' && github.ref_name != 'prototype/ember-road' && github.ref_name != 'android/admob-release-0.2.24') }}
           ANDROID_CI_MAVEN_MIRROR: "1"
         shell: bash
         run: |
@@ -132,8 +132,10 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify dist/FullySparksRPG-M_0.2.24_AdMob_Debug.apk
 
       - name: Sign production AdMob APK
-        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road') }}
+        id: sign_production
+        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road' || github.ref_name == 'android/admob-release-0.2.24') }}
         env:
+          NEED_EXISTING_KEY: ${{ github.ref_name == 'android/admob-release-0.2.24' }}
           APK_KEYSTORE_BASE64: ${{ secrets.APK_KEYSTORE_BASE64 }}
           APK_KEYSTORE_PASSWORD: ${{ secrets.APK_KEYSTORE_PASSWORD }}
           APK_KEY_ALIAS: ${{ secrets.APK_KEY_ALIAS }}
@@ -144,6 +146,10 @@ jobs:
           umask 077
           ks="$(mktemp -d)"
           trap 'rm -rf "$ks"' EXIT
+          if [[ "$NEED_EXISTING_KEY" == true ]] && { [[ -z "$APK_KEYSTORE_BASE64" ]] || [[ -z "$APK_KEYSTORE_PASSWORD" ]] || [[ -z "$APK_KEY_ALIAS" ]] || [[ -z "$APK_KEY_PASSWORD" ]]; }; then
+            echo "::warning::Existing signing configuration is incomplete; only the unsigned release will be available."
+            exit 0
+          fi
           if [[ -z "$APK_KEYSTORE_BASE64" ]]; then
             export APK_KEYSTORE_PASSWORD="$(openssl rand -hex 24)"
             export APK_KEY_PASSWORD="$APK_KEYSTORE_PASSWORD"
@@ -161,9 +167,10 @@ jobs:
           "$tools/apksigner" sign --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true --ks "$ks/signing.p12" --ks-key-alias "$APK_KEY_ALIAS" --ks-pass env:APK_KEYSTORE_PASSWORD --key-pass env:APK_KEY_PASSWORD --out "$output" "$RUNNER_TEMP/aligned.apk"
           "$tools/zipalign" -c -P 16 4 "$output"
           "$tools/apksigner" verify --verbose --print-certs "$output"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road') }}
+        if: ${{ steps.sign_production.outputs.signed == 'true' }}
         with:
           name: FullySparksRPG-M-AdMob-Release-signed
           path: dist/*AdMob_Release-signed.apk
@@ -176,7 +183,7 @@ jobs:
           if-no-files-found: error
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road') }}
+        if: ${{ github.event_name != 'pull_request' && (github.ref_name == 'main' || github.ref_name == 'prototype/ember-road' || github.ref_name == 'android/admob-release-0.2.24') }}
         with:
           name: FullySparksRPG-M-AdMob-Release-unsigned
           path: dist/FullySparksRPG-M_0.2.24_AdMob_Release-unsigned.apk
