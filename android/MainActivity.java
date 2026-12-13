@@ -3,7 +3,12 @@ package com.annixammu.sparksfullyrpg;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.DialogInterface;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.View;
@@ -24,6 +29,19 @@ public final class MainActivity extends Activity {
     private WebView game;
     private AdsController ads;
     private AlertDialog adManagerDialog;
+    private TextView androidIdValue;
+    private Button androidIdToggle;
+    private final Runnable hideIdentity = new Runnable() {
+        @Override public void run() { hideAndroidId(); }
+    };
+    private static final String PRIVACY_CHOICE = "optional_ads_notice_v1";
+    private SharedPreferences privacy;
+    private static final String PRIVACY_NOTICE =
+        "Optional ads and local ad counters are off until you allow them. " +
+        "If allowed, Google AdMob may process device information and ad interactions to provide and measure ads. " +
+        "Google may show a separate consent form. The game does not use your Android ID for ads and keeps its extra " +
+        "ad event counts only in this session, on this device. Deny keeps online ads and counters off without " +
+        "blocking play or changing your saves. You can change your choice in Privacy choices.";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -39,10 +57,15 @@ public final class MainActivity extends Activity {
         layout.addView(createUpdateBar());
         layout.addView(game, new LinearLayout.LayoutParams(-1, 0, 1));
         layout.addView(createBottomBar());
+        layout.addView(createIdentityFooter());
         setContentView(layout);
         game.addJavascriptInterface(new InstalledMeshPack(getFilesDir(), getAssets()), "WompInstalledMeshes");
         game.addJavascriptInterface(new GameTransitions(), "WompGameTransitions");
-        ads.start();
+        privacy = getSharedPreferences("ad_privacy", MODE_PRIVATE);
+        if (ads.isAvailable()) {
+            if (privacy.contains(PRIVACY_CHOICE)) ads.setAdPermission(privacy.getBoolean(PRIVACY_CHOICE, false));
+            else showPrivacyChoice(true);
+        }
         game.loadUrl("file:///android_asset/index.html");
     }
 
@@ -54,11 +77,105 @@ public final class MainActivity extends Activity {
         manager.setImageResource(android.R.drawable.ic_menu_manage);
         manager.setContentDescription("Ad Manager");
         int size = Math.round(48 * getResources().getDisplayMetrics().density);
+        Button privacyButton = new Button(this);
+        privacyButton.setText("Privacy choices");
+        privacyButton.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { showPrivacyChoice(false); }
+        });
+        bar.addView(privacyButton);
         bar.addView(manager, new LinearLayout.LayoutParams(size, size));
         manager.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { showAdManager(); }
         });
         return bar;
+    }
+
+    @SuppressWarnings("deprecation")
+    private View createIdentityFooter() {
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.VERTICAL);
+        footer.setBackgroundColor(0xff231c23);
+        int pad = Math.round(12 * getResources().getDisplayMetrics().density);
+        footer.setPadding(pad, 0, pad, 0);
+
+        String version = "Unavailable";
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(getPackageName(), 0);
+            long code = Build.VERSION.SDK_INT >= 28 ? info.getLongVersionCode() : info.versionCode;
+            version = info.versionName == null ? Long.toString(code) : info.versionName + " (" + code + ")";
+        } catch (PackageManager.NameNotFoundException ignored) {
+            // Don't guess version values if the installed package isn't found.
+        }
+
+        TextView metadata = new TextView(this);
+        metadata.setText("App ID: " + getPackageName() + "\nVersion: " + version);
+        metadata.setTextSize(12);
+        metadata.setTextColor(0xffe9d8c9);
+        footer.addView(metadata);
+
+        androidIdValue = new TextView(this);
+        androidIdValue.setTextSize(12);
+        androidIdValue.setTextColor(0xfffff4df);
+        androidIdValue.setVisibility(View.GONE);
+        androidIdValue.setSaveEnabled(false);
+        androidIdToggle = new Button(this, null, android.R.attr.borderlessButtonStyle);
+        androidIdToggle.setText("Show Android ID");
+        androidIdToggle.setAllCaps(false);
+        androidIdToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                if (androidIdValue.getVisibility() == View.VISIBLE) {
+                    hideAndroidId();
+                    return;
+                }
+                // User requested this local diagnostic; no ad or WebView code receives it.
+                String id;
+                try {
+                    id = Settings.Secure.getString(getContentResolver(), Settings.Secure.ANDROID_ID);
+                } catch (SecurityException unavailable) {
+                    id = null;
+                }
+                androidIdValue.setText("Android ID (for this app): " +
+                    (TextUtils.isEmpty(id) ? "Unavailable" : id));
+                androidIdValue.setVisibility(View.VISIBLE);
+                androidIdToggle.setText("Hide Android ID");
+                androidIdValue.announceForAccessibility("Android ID is visible.");
+                androidIdValue.postDelayed(hideIdentity, 30_000L);
+            }
+        });
+        footer.addView(androidIdToggle, new LinearLayout.LayoutParams(-2, -2));
+        footer.addView(androidIdValue);
+        return footer;
+    }
+
+    private void hideAndroidId() {
+        if (androidIdValue == null) return;
+        androidIdValue.removeCallbacks(hideIdentity);
+        androidIdValue.setText(null);
+        androidIdValue.setVisibility(View.GONE);
+        androidIdToggle.setText("Show Android ID");
+    }
+
+    private void showPrivacyChoice(boolean firstLaunch) {
+        String message = ads.isAvailable() ? PRIVACY_NOTICE :
+            "This build does not request ads or collect ad event counts.";
+        AlertDialog.Builder dialog = new AlertDialog.Builder(this)
+            .setTitle("Ad privacy notice")
+            .setMessage(message);
+        if (ads.isAvailable()) {
+            dialog.setCancelable(!firstLaunch)
+                .setNegativeButton("Deny", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { rememberAdChoice(false); }
+                })
+                .setPositiveButton("Allow", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface d, int which) { rememberAdChoice(true); }
+                });
+        } else dialog.setPositiveButton("Close", null);
+        dialog.show();
+    }
+
+    private void rememberAdChoice(boolean allow) {
+        privacy.edit().putBoolean(PRIVACY_CHOICE, allow).apply();
+        ads.setAdPermission(allow);
     }
 
     private void showAdManager() {
@@ -134,8 +251,8 @@ public final class MainActivity extends Activity {
 
     private void refreshAdStatus(TextView status) {
         String summary = ads.reportingSummary();
-        String text = ads.status() + "\n\nInterstitials shown this session: " + ads.displayCount() +
-            (summary.isEmpty() ? "" : "\n\nLive Ad Reporting (USD)\n" + summary);
+        String text = ads.status() + "\n\nFullscreen ads shown this session: " + ads.displayCount() +
+            (summary.isEmpty() ? "" : "\n\nLocal session ad events\n" + summary);
         if (!TextUtils.equals(status.getText(), text)) status.setText(text);
     }
 
@@ -294,12 +411,14 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        hideAndroidId();
         if (ads != null) ads.setForeground(false);
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        hideAndroidId();
         if (ads != null) ads.destroy();
         if (adManagerDialog != null) adManagerDialog.dismiss();
         if (patchThread != null) patchThread.interrupt();

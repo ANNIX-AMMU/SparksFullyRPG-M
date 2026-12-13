@@ -20,6 +20,8 @@ final class AdSessionReport {
         revenue[unit] += Math.min(micros, USD_LIMIT_MICROS - revenue[unit]);
     }
 
+    void clear() { java.util.Arrays.fill(impressions, 0); java.util.Arrays.fill(revenue, 0L); }
+
     String summary() {
         return "Primary: " + impressions[0] + " impressions, " + usd(revenue[0]) +
             "\nFallback: " + impressions[1] + " impressions, " + usd(revenue[1]) +

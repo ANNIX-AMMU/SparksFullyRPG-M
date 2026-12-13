@@ -11,7 +11,7 @@ def prepared = layout.buildDirectory.dir('shared-app')
 def prepareSharedApp = tasks.register('prepareSharedApp', Sync) {
     into(prepared)
     from('..') {
-        include 'MainActivity.java', 'LivePatchReceiver.java', 'InstalledMeshPack.java'
+        include 'MainActivity.java', 'LivePatchReceiver.java', 'InstalledMeshPack.java', 'AdEventTags.java'
         into 'java'
     }
     from('../AndroidManifest.xml') {

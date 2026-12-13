@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "runtime_configuration": false,
+  "partners": [
+    {
+      "id": "google-admob",
+      "name": "Google AdMob",
+      "platform": "android",
+      "status": "sdk_configured_in_source",
+      "placements": ["banner", "app_open", "replay_interstitial", "rewarded_interstitial"],
+      "fallback_network": "google-admob",
+      "authorized_seller_file": "app-ads.txt",
+      "documentation": "https://developers.google.com/admob/android"
+    }
+  ],
+  "consent_provider": {
+    "id": "google-ump",
+    "documentation": "https://developers.google.com/admob/android/privacy"
+  },
+  "house_promotions": {
+    "asset": "resources/ads/house-ads.js",
+    "offline": true,
+    "third_party_network": false
+  }
+}

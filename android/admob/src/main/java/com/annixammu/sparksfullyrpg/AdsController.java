@@ -33,6 +33,15 @@ final class AdsController {
     private final LinearLayout bar;
     private final Runnable readinessChanged;
     private ConsentInformation consent;
+    private final AdEventTags tags = new AdEventTags();
+    private volatile boolean adPermission;
+    private int permissionRevision;
+    private boolean trackingUiReady;
+    private boolean consentRefreshOk;
+
+    private boolean canRequestAds() {
+        return adPermission && consentRefreshOk && !destroyed && !privacyOpen && consent != null && consent.canRequestAds();
+    }
     private Button privacyOptions;
     private boolean foreground;
     private com.google.android.gms.ads.AdView banner;
@@ -46,7 +55,7 @@ final class AdsController {
         if (banner != null) { bar.removeView(banner); banner.destroy(); banner = null; }
     }
     private void updateBanner() {
-        if (destroyed || !initialized || !foreground || privacyOpen || showing || playback != Playback.PLAY || activity.isDestroyed() || consent == null || !consent.canRequestAds()) { clearBanner(); return; }
+        if (destroyed || !initialized || !foreground || privacyOpen || showing || playback != Playback.PLAY || activity.isDestroyed() || consent == null || !canRequestAds()) { clearBanner(); return; }
         int width = (int)((bar.getWidth()-bar.getPaddingLeft()-bar.getPaddingRight()) / bar.getResources().getDisplayMetrics().density);
         if (width <= 0 || bannerFailed || (banner != null && bannerWidth == width)) return;
         clearBanner();
@@ -55,7 +64,11 @@ final class AdsController {
         banner = view;
         view.setAdUnitId(BuildConfig.BANNER_UNIT);
         view.setAdSize(com.google.android.gms.ads.AdSize.getLargeAnchoredAdaptiveBannerAdSize(activity, width));
+        final long source = tags.generation();
         view.setAdListener(new com.google.android.gms.ads.AdListener() {
+            @Override public void onAdImpression() {
+                if (banner == view && canRequestAds()) tags.record(AdEventTags.Event.BANNER_IMPRESSION, source);
+            }
             @Override public void onAdLoaded() { if (banner == view) view.setVisibility(View.VISIBLE); }
             @Override public void onAdFailedToLoad(LoadAdError error) { if (banner == view) { bannerFailed = true; clearBanner(); } }
         });
@@ -110,25 +123,63 @@ final class AdsController {
         this.readinessChanged = readinessChanged;
     }
 
-    void start() {
-        bar.addOnLayoutChangeListener(bannerLayout);
+    void setAdPermission(boolean allow) {
+        if (destroyed || !isAvailable() ||
+            (adPermission == allow && (!allow || privacyOpen || consentRefreshOk))) return;
+        adPermission = allow;
+        consentRefreshOk = false;
+        backgroundAt = 0;
+        int revision = ++permissionRevision;
+        consentRevision++;
+        tags.setAllowed(allow);
+        if (!allow) {
+            privacyOpen = false;
+            clearBanner();
+            openAd = null;
+            rewardAd = null;
+            setReadyAd(null);
+            handler.removeCallbacks(retry);
+            retryScheduled = false;
+            retries = 0;
+            displayed = 0;
+            report.clear();
+            updatePrivacyButton();
+            return;
+        }
+        if (!trackingUiReady) {
+            trackingUiReady = true;
+            bar.addOnLayoutChangeListener(bannerLayout);
+            privacyOptions = new Button(activity);
+            privacyOptions.setText("Google ad privacy options");
+            privacyOptions.setVisibility(View.GONE);
+            privacyOptions.setOnClickListener(view -> openPrivacyOptions());
+            bar.addView(privacyOptions);
+        }
+        bannerFailed = false;
+        privacyOpen = true; // No ad requests while UMP refreshes or shows a form.
         consent = UserMessagingPlatform.getConsentInformation(activity);
-        privacyOptions = new Button(activity);
-        privacyOptions.setText("Ad privacy options");
-        privacyOptions.setVisibility(View.GONE);
-        privacyOptions.setOnClickListener(view -> openPrivacyOptions());
-        bar.addView(privacyOptions);
         consent.requestConsentInfoUpdate(activity, new ConsentRequestParameters.Builder().build(),
             () -> {
-                if (activity.isDestroyed()) return;
-                updatePrivacyButton();
+                if (!samePermission(revision)) return;
                 UserMessagingPlatform.loadAndShowConsentFormIfRequired(activity,
-                    error -> afterConsent(error == null ? null : error.getMessage()));
+                    error -> finishConsent(revision, error == null ? null : error.getMessage()));
             },
-            error -> afterConsent(error == null ? null : error.getMessage()));
+            error -> finishConsent(revision, error.getMessage()));
+    }
+
+    private boolean samePermission(int revision) {
+        return adPermission && !destroyed && !activity.isDestroyed() && revision == permissionRevision;
+    }
+
+    private void finishConsent(int revision, String error) {
+        if (!samePermission(revision)) return;
+        privacyOpen = false;
+        consentRefreshOk = error == null;
+        afterConsent(error);
     }
 
     private void updatePrivacyButton() {
+        if (privacyOptions == null) return;
         privacyOptions.setVisibility(hasPrivacyOptions() ? View.VISIBLE : View.GONE);
     }
 
@@ -140,17 +191,16 @@ final class AdsController {
         rewardAd = null;
         setReadyAd(null);
         consentRevision++;
-        UserMessagingPlatform.showPrivacyOptionsForm(activity, error -> {
-            privacyOpen = false;
-            afterConsent(error == null ? null : error.getMessage());
-        });
+        final int revision = permissionRevision;
+        UserMessagingPlatform.showPrivacyOptionsForm(activity,
+            error -> finishConsent(revision, error == null ? null : error.getMessage()));
     }
 
     private void afterConsent(String error) {
         if (activity.isDestroyed()) return;
         updatePrivacyButton();
         if (error != null) Log.w(TAG, "Ad consent update: " + error);
-        if (!consent.canRequestAds()) {
+        if (!canRequestAds()) {
             clearBanner();
             Log.i(TAG, "Ad requests unavailable under current consent state.");
             return;
@@ -161,12 +211,12 @@ final class AdsController {
         }
         if (initializing) return;
         initializing = true;
-        new Thread(() -> MobileAds.initialize(activity, status -> activity.runOnUiThread(() -> {
+        MobileAds.initialize(activity, status -> activity.runOnUiThread(() -> {
             if (activity.isDestroyed()) return;
             initialized = true;
             initializing = false;
             preload();
-        }))).start();
+        }));
     }
 
     boolean isAvailable() { return !BuildConfig.BANNER_UNIT.isEmpty(); }
@@ -205,7 +255,7 @@ final class AdsController {
                 openAd = null;
                 showing = true;
         clearBanner();
-                ad.setFullScreenContentCallback(extraCallbacks());
+                ad.setFullScreenContentCallback(extraCallbacks(AdEventTags.Event.APP_OPEN_IMPRESSION));
                 ad.show(activity);
             }
             preload();
@@ -227,7 +277,7 @@ final class AdsController {
 
     private boolean canUseExtras() {
         return !destroyed && initialized && foreground && !activity.isDestroyed() && !showing && !privacyOpen &&
-            playback == Playback.PLAY && consent.canRequestAds() && displayed < AdSessionReport.DISPLAY_LIMIT;
+            playback == Playback.PLAY && canRequestAds() && displayed < AdSessionReport.DISPLAY_LIMIT;
     }
 
     private void loadExtras() {
@@ -292,14 +342,22 @@ final class AdsController {
         rewardAd = null;
         showing = true;
         clearBanner();
-        ad.setFullScreenContentCallback(extraCallbacks());
-        ad.show(activity, item -> reward.run());
+        ad.setFullScreenContentCallback(extraCallbacks(AdEventTags.Event.REWARDED_IMPRESSION));
+        final long source = tags.generation();
+        ad.show(activity, item -> {
+            if (canRequestAds()) tags.record(AdEventTags.Event.REWARD_EARNED, source);
+            reward.run();
+        });
     }
 
-    private FullScreenContentCallback extraCallbacks() {
+    private FullScreenContentCallback extraCallbacks(AdEventTags.Event event) {
+        final long source = tags.generation();
         return new FullScreenContentCallback() {
+            @Override public void onAdImpression() {
+                if (canRequestAds()) tags.record(event, source);
+            }
             @Override public void onAdShowedFullScreenContent() {
-                displayed++;
+                if (canRequestAds() && source == tags.generation()) displayed++;
                 nextAdTime = SystemClock.elapsedRealtime() + COOLDOWN;
             }
             @Override public void onAdDismissedFullScreenContent() { showing = false; preload(); }
@@ -316,7 +374,7 @@ final class AdsController {
 
     private boolean canLoad() {
         return !destroyed && !BuildConfig.INTERSTITIAL_UNIT.isEmpty() && displayed < AdSessionReport.DISPLAY_LIMIT && finishedFight && playback == Playback.PLAY && initialized && foreground && !loading && !showing && ready == null && !privacyOpen &&
-            !activity.isDestroyed() && consent.canRequestAds();
+            !activity.isDestroyed() && canRequestAds();
     }
 
     private void load(String unit, boolean fallback, int revision) {
@@ -325,11 +383,14 @@ final class AdsController {
             new InterstitialAdLoadCallback() {
                 @Override public void onAdLoaded(InterstitialAd ad) {
                     loading = false;
-                    if (!activity.isDestroyed() && !privacyOpen && consent.canRequestAds() &&
+                    if (!activity.isDestroyed() && !privacyOpen && canRequestAds() &&
                         revision == consentRevision) {
                         readyIsFallback = fallback;
-                        ad.setOnPaidEventListener(value -> activity.runOnUiThread(() ->
-                            report.paid(fallback, value.getCurrencyCode(), value.getValueMicros())));
+                        final long source = tags.generation();
+                        ad.setOnPaidEventListener(value -> activity.runOnUiThread(() -> {
+                            if (canRequestAds() && source == tags.generation() && revision == consentRevision)
+                                report.paid(fallback, value.getCurrencyCode(), value.getValueMicros());
+                        }));
                         setReadyAd(ad);
                         retries = 0;
                         Log.i(TAG, fallback ? "Fallback interstitial ready." : "Primary interstitial ready.");
@@ -358,19 +419,20 @@ final class AdsController {
     }
 
     int displayCount() { return displayed; }
-    String reportingSummary() { return report.summary(); }
+    String reportingSummary() { return canRequestAds() ? tags.summary() + "\n\n" + report.summary() : ""; }
 
     boolean hasPrivacyOptions() {
-        return consent != null && consent.getPrivacyOptionsRequirementStatus()
+        return adPermission && consent != null && consent.getPrivacyOptionsRequirementStatus()
             == ConsentInformation.PrivacyOptionsRequirementStatus.REQUIRED;
     }
 
     String status() {
-        if (consent == null) return "Live ads are disabled in this build.";
+        if (!adPermission) return "Optional ads and local ad counters are off. Change this in Privacy choices.";
         if (displayed >= AdSessionReport.DISPLAY_LIMIT) return "Session ad display limit reached.";
         if (playback == Playback.PAUSE) return "Ads paused. Tap Play to resume eligible ads.";
         if (playback == Playback.STOP) return "Ads stopped. Tap Play to request ads again.";
-        if (!consent.canRequestAds()) return "Waiting for permission to request ads.";
+        if (!consentRefreshOk && !privacyOpen) return "Privacy check did not finish. In Privacy choices, tap Allow to retry.";
+        if (!canRequestAds()) return "Waiting for permission to request ads.";
         if (showing) return "An interstitial is displaying.";
         if (isInterstitialReady()) return "An interstitial is loaded and can show on an eligible replay.";
         if (loading) return "Loading an interstitial.";
@@ -380,7 +442,7 @@ final class AdsController {
     }
 
     boolean isInterstitialReady() {
-        return playback == Playback.PLAY && SystemClock.elapsedRealtime() < readyUntil;
+        return adPermission && playback == Playback.PLAY && SystemClock.elapsedRealtime() < readyUntil;
     }
 
     private void setReadyAd(InterstitialAd ad) {
@@ -390,8 +452,8 @@ final class AdsController {
     }
 
     void replayRequested() {
+        if (displayed >= AdSessionReport.DISPLAY_LIMIT || playback != Playback.PLAY || consent == null || !foreground || showing || privacyOpen || !canRequestAds()) return;
         if (rotation && ++transitions % transitionInterval() != 0) return;
-        if (displayed >= AdSessionReport.DISPLAY_LIMIT || playback != Playback.PLAY || consent == null || !foreground || showing || privacyOpen || !consent.canRequestAds()) return;
         long now = SystemClock.elapsedRealtime();
         if (ready != null && !isInterstitialReady()) setReadyAd(null);
         if (ready == null || now < nextAdTime) {
@@ -403,11 +465,17 @@ final class AdsController {
         setReadyAd(null);
         showing = true;
         clearBanner();
+        final long source = tags.generation();
         ad.setFullScreenContentCallback(new FullScreenContentCallback() {
-            @Override public void onAdImpression() { report.impression(fallback); }
+            @Override public void onAdImpression() {
+                if (canRequestAds() && source == tags.generation()) {
+                    tags.record(AdEventTags.Event.REPLAY_IMPRESSION, source);
+                    report.impression(fallback);
+                }
+            }
 
             @Override public void onAdShowedFullScreenContent() {
-                displayed++;
+                if (canRequestAds() && source == tags.generation()) displayed++;
                 nextAdTime = SystemClock.elapsedRealtime() + COOLDOWN;
             }
             @Override public void onAdDismissedFullScreenContent() {

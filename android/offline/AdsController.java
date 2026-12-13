@@ -10,7 +10,7 @@ final class AdsController {
     enum Playback { PLAY, PAUSE, STOP }
     boolean isAvailable() { return false; }
     void setPlayback(Playback mode) {}
-    void start() {}
+    void setAdPermission(boolean allow) {}
     void backgrounded() {}
     void watchBoost(Runnable reward) {}
     void setForeground(boolean foreground) {}
