@@ -23,14 +23,26 @@ Placement IDs and build flags live in [the Android Gradle project](android/admob
 - The app sends no custom conversion or attribution events. The tap-to-reveal Android ID in the footer is an on-device diagnostic and is not passed to the ad controller.
 - [Google AdMob](resources/ads/partners/README.md) is the only third-party ad network configured here. The [partner registry](resources/ads/partners/registry.json) is documentation, not runtime configuration. The [root seller file](app-ads.txt) is unchanged.
 
-## Optional ideas, not implemented
+## New placements proposed, not enabled
 
-| Idea | Rule before enabling |
-| --- | --- |
-| Rewarded hint or cosmetic preview | Make it opt-in, show the reward up front, and grant it only after the SDK reports completion. |
-| End-of-chapter placement | Use a natural break and check that it does not stack with replay or return ads. |
-| Approved mediation partner | Verify account access, partner requirements, consent behavior, and the authorized seller entry before adding its SDK. |
-| Campaign measurement | Define a real player action and use documented, consent-aware measurement. Keep it separate from the local session counters. |
+| Proposal | Where it would go | Guardrail |
+| --- | --- | --- |
+| [Opt-in rewarded video](https://developers.google.com/admob/android/rewarded) | Optional hint or cosmetic trial at Lantern Post | Show the exact reward before the player opts in. Grant it once from the SDK's earned-reward callback. |
+| [Native sponsored card](https://developers.google.com/admob/android/native) | Separate card on the camp or extras screen | Clearly label it as an ad and keep it away from gameplay controls. |
+| Chapter-end interstitial | A chapter results screen after rewards are delivered | Use as an alternative to the replay ad, not in addition to it. Suppress when another fullscreen ad recently appeared. |
+| New offline house creative | A rotating new quest tip in the existing Lantern Post slot | No SDK, tracking, network request, or paid impression. |
+
+## Proposed Android mediation partners
+
+These are candidates for AdMob mediation, not existing partners. No adapters, account agreements, seller records, or demand sources were added. Confirm compatible SDK and adapter versions, app approval, consent handling and applicable seller records before enabling a single placement. Use a test device and verify that denying or revoking consent prevents requests from the app. Keep each new integration separately switchable so it can be rolled back.
+
+| Candidate | First placement to test | Notes |
+| --- | --- | --- |
+| [Unity Ads](https://developers.google.com/admob/android/mediation/unity) | Opt-in rewarded video | Start here for a single game placement. Verify the earned reward, dismissal without reward, and AdMob-only fallback. |
+| [AppLovin](https://developers.google.com/admob/android/mediation/applovin) | Rewarded video as an alternative pilot | Do not assume support for the existing adaptive banner; Google's guide lists banner restrictions. |
+| [Liftoff Monetize](https://developers.google.com/admob/android/mediation/liftoff-monetize) | A separate rewarded or rewarded-interstitial test | Google documents both formats for this adapter. Test one at a time rather than stacking them. |
+
+Recommended first rollout: **one opt-in rewarded placement with Unity Ads in test mode**. Verify consent and rewards first, then compare fill rate, crashes, and player drop-off against AdMob alone before considering a production change. Track real activity only; do not use the Android ID to attribute ads or rewards.
 
 ## Release checks
 
